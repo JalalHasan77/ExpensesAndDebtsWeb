@@ -857,6 +857,14 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
 .items-grid td.c { text-align: center; }
 
 
+        /* Attachments tab */
+        .att-upload { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 14px; }
+        .att-upload .lbl { font-weight: 700; font-size: 14px; }
+        .att-upload .att-title { max-width: 260px; padding: 7px 10px; }
+        .att-grid td.att-acts { white-space: nowrap; text-align: right; }
+        .att-grid .acc-act { color: #1a1464; font-weight: 700; font-size: 13px; text-decoration: none; margin-left: 12px; }
+        .att-grid .acc-act:hover { text-decoration: underline; }
+        .att-grid .acc-act.del { color: #b91c1c; }
         .btn-danger { background: #b91c1c !important; color: #fff !important; border-color: #991b1b !important; }
 
         /* ---------- Payment sign-in (CPR + one-time code) ---------- */
@@ -1396,6 +1404,7 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                 <div class="subtabs">
                                                                     <asp:LinkButton ID="lnkSubOrder" runat="server" CssClass="subtab active" CausesValidation="false">Order</asp:LinkButton>
                                                                     <asp:LinkButton ID="lnkSubPreview" runat="server" CssClass="subtab" CausesValidation="false">Preview</asp:LinkButton>
+                                                                    <asp:LinkButton ID="lnkSubAttach" runat="server" CssClass="subtab" CausesValidation="false">Attachments</asp:LinkButton>
                                                                 </div>
 
                                                                 <asp:MultiView ID="mvOrder" runat="server" ActiveViewIndex="0">
@@ -1473,6 +1482,42 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                             </table>
                                                                             <asp:Label ID="lblNoPreview" runat="server" CssClass="tab-note" Text="Click Calculate to build the Preview." />
 
+                                                                        </div>
+                                                                    </asp:View>
+                                                                    <%-- Attachments: receipts and other files of this order --%>
+                                                                    <asp:View ID="viewAttachments" runat="server">
+                                                                        <div class="grid-scroll">
+                                                                            <asp:Panel ID="pnlAttUpload" runat="server" CssClass="att-upload" DefaultButton="btnAttUpload">
+                                                                                <span class="lbl">File:</span>
+                                                                                <asp:FileUpload ID="fuAttachment" runat="server" CssClass="att-file" />
+                                                                                <span class="lbl">Title:</span>
+                                                                                <asp:TextBox ID="txtAttTitle" runat="server" CssClass="txt-input att-title" MaxLength="255" placeholder="e.g. Receipt" />
+                                                                                <asp:Button ID="btnAttUpload" runat="server" Text="Upload" CssClass="btn-save" CausesValidation="false" />
+                                                                            </asp:Panel>
+                                                                            <asp:Repeater ID="rptAttachments" runat="server">
+                                                                                <HeaderTemplate>
+                                                                                    <table class="pay-grid att-grid"><tr><th class="seq">#</th><th>Title</th><th>File</th><th>Size</th><th>Uploaded By</th><th>Uploaded On</th><th></th></tr>
+                                                                                </HeaderTemplate>
+                                                                                <ItemTemplate>
+                                                                                    <tr>
+                                                                                        <td class="seq"><%# Container.ItemIndex + 1 %></td>
+                                                                                        <td><b><%# Server.HtmlEncode(Convert.ToString(Eval("Title"))) %></b></td>
+                                                                                        <td><%# Server.HtmlEncode(Convert.ToString(Eval("FileName"))) %></td>
+                                                                                        <td class="when"><%# Eval("SizeText") %></td>
+                                                                                        <td><%# Server.HtmlEncode(Convert.ToString(Eval("UploadedBy"))) %></td>
+                                                                                        <td class="when"><%# Eval("UploadedOn") %></td>
+                                                                                        <td class="att-acts">
+                                                                                            <a class="acc-act" target="_blank" href='<%# "?att=" & Eval("Id") %>'>Preview</a>
+                                                                                            <asp:LinkButton ID="lnkAttDelete" runat="server" CssClass="acc-act del" CommandName="DeleteAtt" CommandArgument='<%# Eval("Id") %>' CausesValidation="false"
+                                                                                                OnClientClick='<%# "return confirm(" & HttpUtility.JavaScriptStringEncode("Delete the attachment """ & Convert.ToString(Eval("Title")) & """?", True) & ");" %>'>Delete</asp:LinkButton>
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                </ItemTemplate>
+                                                                                <FooterTemplate>
+                                                                                    </table>
+                                                                                </FooterTemplate>
+                                                                            </asp:Repeater>
+                                                                            <asp:Literal ID="litAttEmpty" runat="server" />
                                                                         </div>
                                                                     </asp:View>
                                                                 </asp:MultiView>

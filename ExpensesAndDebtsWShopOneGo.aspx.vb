@@ -108,6 +108,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
     <Serializable>
     Public Class OrderState
         Public Property Source As String = ""
+        Public Property DraftKey As String = Guid.NewGuid().ToString("N")   ' the Attachments of a new order wait under this key
         Public Property OrderDate As String = ""          ' yyyy-MM-dd
         Public Property OrderNo As String = ""            ' HH:mm
         Public Property Delivery As Decimal
@@ -957,6 +958,10 @@ Partial Class ExpensesAndDebtsWShopOneGo
     End Function
 
     Private Sub ExpensesAndDebts_Load(sender As Object, e As EventArgs) Handles Me.Load
+        ' Attachments: Preview of a file (?att=<id>) sends just the file
+        If Not Page.IsPostBack AndAlso Not String.IsNullOrEmpty(Request.QueryString("att")) Then
+            If ServeAttachment(Request.QueryString("att")) Then Return
+        End If
         lblOrderMsg.Visible = False   ' a message shows for one request only
         lblItemsMsg.Visible = False
         lblPayMsg.Visible = False
@@ -1294,6 +1299,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
         ' Sub-tab look
         lnkSubOrder.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 0, " active", "")
         lnkSubPreview.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 1, " active", "")
+        lnkSubAttach.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 2, " active", "")
+        BindAttachments()
     End Sub
 
     ''' <summary>
@@ -3499,6 +3506,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Catch ex As Exception
             loanNote = " The loan accounts were not updated: " & ex.Message
         End Try
+        LinkDraftAttachments(st.DraftKey, savedId.Split(" "c)(0))   ' the Attachments join the saved order
         ResetOrder()
         If savedId.Contains("""") Then
             ShowMsg("Orders saved: " & savedId & "." & loanNote, loanNote <> "")   ' a shop order: four entries
@@ -4772,6 +4780,223 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Dim cn As New System.Data.OleDb.OleDbConnection(cs)
         cn.Open()
         Return cn
+    End Function
+
+    ' ====================================================================
+    '  ATTACHMENTS (Order | Preview | Attachments): receipts and other files of an order
+    '  Table Order_Attachments (made automatically the first time): one row per file - its title, the order it
+    '  belongs to, who uploaded it and when. The files themselves are kept in ~/App_Data/OrderAttachments
+    '  (not reachable from the browser directly; Preview goes through this page: ?att=<id>).
+    '  A new order's files wait under its draft key and get the Order_ID when the order is processed.
+    ' ====================================================================
+
+    Private Const AttachFolder As String = "~/App_Data/OrderAttachments"
+    Private Const AttachMaxBytes As Integer = 20 * 1024 * 1024
+    Private attachTableChecked As Boolean
+
+    ''' <summary>Makes the Order_Attachments table if it is not there yet.</summary>
+    Private Sub EnsureAttachmentsTable()
+        If attachTableChecked Then Return
+        attachTableChecked = True
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Dim schema As DataTable = cn.GetOleDbSchemaTable(System.Data.OleDb.OleDbSchemaGuid.Tables, New Object() {Nothing, Nothing, "Order_Attachments", "TABLE"})
+            If schema IsNot Nothing AndAlso schema.Rows.Count > 0 Then Return
+            Using cmd As New System.Data.OleDb.OleDbCommand(
+                "CREATE TABLE Order_Attachments (Attachment_ID COUNTER PRIMARY KEY, Order_ID TEXT(20), Draft_Key TEXT(50), " &
+                "Title TEXT(255), File_Name TEXT(255), Stored_Name TEXT(255), Content_Type TEXT(100), File_Size LONG, " &
+                "Uploaded_By TEXT(100), Uploaded_On DATETIME)", cn)
+                cmd.ExecuteNonQuery()
+            End Using
+        End Using
+    End Sub
+
+    ''' <summary>Who is uploading: the member's name, else the Windows login.</summary>
+    Private Function UploaderName() As String
+        Dim n As String = CurrentUserName
+        If n = "" Then n = CurrentLogin
+        Return If(n = "", "(unknown)", n)
+    End Function
+
+    Private Class AttachmentRow
+        Public Property Id As Integer
+        Public Property Title As String = ""
+        Public Property FileName As String = ""
+        Public Property SizeText As String = ""
+        Public Property UploadedBy As String = ""
+        Public Property UploadedOn As String = ""
+    End Class
+
+    ''' <summary>The files of the order on screen: a saved order's by Order_ID, a new order's by its draft key.</summary>
+    Private Function OrderAttachments() As List(Of AttachmentRow)
+        Dim list As New List(Of AttachmentRow)
+        EnsureAttachmentsTable()
+        Dim st As OrderState = State
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Dim sql As String = "SELECT Attachment_ID, Title, File_Name, File_Size, Uploaded_By, Uploaded_On FROM Order_Attachments WHERE " &
+                                If(IsViewing, "Order_ID = ?", "Draft_Key = ? AND (Order_ID Is Null OR Order_ID = '')") & " ORDER BY Uploaded_On, Attachment_ID"
+            Using cmd As New System.Data.OleDb.OleDbCommand(sql, cn)
+                cmd.Parameters.AddWithValue("@k", If(IsViewing, st.ViewingOrderId, st.DraftKey))
+                Using rd As System.Data.OleDb.OleDbDataReader = cmd.ExecuteReader()
+                    While rd.Read()
+                        Dim size As Long = If(IsDBNull(rd("File_Size")), 0L, Convert.ToInt64(rd("File_Size")))
+                        list.Add(New AttachmentRow With {
+                            .Id = Convert.ToInt32(rd("Attachment_ID")),
+                            .Title = Convert.ToString(rd("Title")),
+                            .FileName = Convert.ToString(rd("File_Name")),
+                            .SizeText = If(size >= 1024 * 1024, (size / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) & " MB",
+                                           Math.Max(1L, (size + 1023) \ 1024).ToString(CultureInfo.InvariantCulture) & " KB"),
+                            .UploadedBy = Convert.ToString(rd("Uploaded_By")),
+                            .UploadedOn = If(IsDBNull(rd("Uploaded_On")), "", Convert.ToDateTime(rd("Uploaded_On")).ToString("dd MMM yyyy  HH:mm", CultureInfo.InvariantCulture))})
+                    End While
+                End Using
+            End Using
+        End Using
+        Return list
+    End Function
+
+    Private Sub BindAttachments()
+        lnkSubAttach.Text = "Attachments"
+        If Not IsAdmin Then Return
+        Try
+            Dim rows As List(Of AttachmentRow) = OrderAttachments()
+            rptAttachments.DataSource = rows
+            rptAttachments.DataBind()
+            litAttEmpty.Text = If(rows.Count = 0, "<div class=""tab-note"">No files attached to this order yet.</div>", "")
+            If rows.Count > 0 Then lnkSubAttach.Text = "Attachments (" & rows.Count & ")"
+        Catch ex As Exception
+            rptAttachments.DataSource = Nothing
+            rptAttachments.DataBind()
+            litAttEmpty.Text = "<div class=""order-msg err"">The attachments could not be read: " & Server.HtmlEncode(ex.Message) & "</div>"
+        End Try
+    End Sub
+
+    Protected Sub lnkSubAttach_Click(sender As Object, e As EventArgs) Handles lnkSubAttach.Click
+        mvOrder.ActiveViewIndex = 2
+    End Sub
+
+    Protected Sub btnAttUpload_Click(sender As Object, e As EventArgs) Handles btnAttUpload.Click
+        mvOrder.ActiveViewIndex = 2
+        If Not IsAdmin Then Return
+        If Not fuAttachment.HasFile Then
+            ShowMsg("Choose a file to upload first.", True)
+            Return
+        End If
+        If fuAttachment.PostedFile.ContentLength > AttachMaxBytes Then
+            ShowMsg("The file is too big (the most is " & (AttachMaxBytes \ 1048576) & " MB).", True)
+            Return
+        End If
+        Dim st As OrderState = State
+        Dim original As String = System.IO.Path.GetFileName(fuAttachment.FileName)
+        Dim title As String = txtAttTitle.Text.Trim()
+        If title = "" Then title = System.IO.Path.GetFileNameWithoutExtension(original)
+        Dim stored As String = Guid.NewGuid().ToString("N") & System.IO.Path.GetExtension(original).ToLowerInvariant()
+        Try
+            EnsureAttachmentsTable()
+            Dim folder As String = Server.MapPath(AttachFolder)
+            System.IO.Directory.CreateDirectory(folder)
+            fuAttachment.SaveAs(System.IO.Path.Combine(folder, stored))
+            Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+                Using cmd As New System.Data.OleDb.OleDbCommand(
+                    "INSERT INTO Order_Attachments (Order_ID, Draft_Key, Title, File_Name, Stored_Name, Content_Type, File_Size, Uploaded_By, Uploaded_On) " &
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", cn)
+                    cmd.Parameters.AddWithValue("@o", If(IsViewing, CObj(st.ViewingOrderId), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@d", st.DraftKey)
+                    cmd.Parameters.AddWithValue("@t", Strings.Left(title, 255))
+                    cmd.Parameters.AddWithValue("@f", Strings.Left(original, 255))
+                    cmd.Parameters.AddWithValue("@s", stored)
+                    cmd.Parameters.AddWithValue("@c", Strings.Left(If(fuAttachment.PostedFile.ContentType, ""), 100))
+                    cmd.Parameters.AddWithValue("@z", CInt(fuAttachment.PostedFile.ContentLength))
+                    cmd.Parameters.AddWithValue("@b", Strings.Left(UploaderName(), 100))
+                    cmd.Parameters.Add("@w", System.Data.OleDb.OleDbType.Date).Value = DateTime.Now
+                    cmd.ExecuteNonQuery()
+                End Using
+            End Using
+            txtAttTitle.Text = ""
+            ShowMsg("""" & title & """ attached" & If(IsViewing, " to order " & st.ViewingOrderId, " (it joins the order when you Process it)") & ".", False)
+        Catch ex As Exception
+            ShowMsg("The file was not attached: " & ex.Message, True)
+        End Try
+    End Sub
+
+    Protected Sub rptAttachments_ItemCommand(source As Object, e As RepeaterCommandEventArgs) Handles rptAttachments.ItemCommand
+        mvOrder.ActiveViewIndex = 2
+        If e.CommandName <> "DeleteAtt" OrElse Not IsAdmin Then Return
+        Dim id As Integer
+        If Not Integer.TryParse(Convert.ToString(e.CommandArgument), id) Then Return
+        Try
+            Dim stored As String = ""
+            Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+                Using cmd As New System.Data.OleDb.OleDbCommand("SELECT Stored_Name FROM Order_Attachments WHERE Attachment_ID = ?", cn)
+                    cmd.Parameters.AddWithValue("@i", id)
+                    stored = Convert.ToString(cmd.ExecuteScalar())
+                End Using
+                Using cmd As New System.Data.OleDb.OleDbCommand("DELETE FROM Order_Attachments WHERE Attachment_ID = ?", cn)
+                    cmd.Parameters.AddWithValue("@i", id)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End Using
+            If stored <> "" Then
+                Dim path As String = System.IO.Path.Combine(Server.MapPath(AttachFolder), System.IO.Path.GetFileName(stored))
+                If System.IO.File.Exists(path) Then System.IO.File.Delete(path)
+            End If
+            ShowMsg("The attachment was deleted.", False)
+        Catch ex As Exception
+            ShowMsg("The attachment was not deleted: " & ex.Message, True)
+        End Try
+    End Sub
+
+    ''' <summary>After Process: the new order's files get its Order_ID.</summary>
+    Private Sub LinkDraftAttachments(draftKey As String, orderId As String)
+        If String.IsNullOrEmpty(draftKey) OrElse String.IsNullOrEmpty(orderId) Then Return
+        Try
+            EnsureAttachmentsTable()
+            Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+                Using cmd As New System.Data.OleDb.OleDbCommand(
+                    "UPDATE Order_Attachments SET Order_ID = ? WHERE Draft_Key = ? AND (Order_ID Is Null OR Order_ID = '')", cn)
+                    cmd.Parameters.AddWithValue("@o", orderId)
+                    cmd.Parameters.AddWithValue("@d", draftKey)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End Using
+        Catch
+            ' the order is saved; its files can be attached again from Load Previous
+        End Try
+    End Sub
+
+    ''' <summary>Preview: ?att=&lt;id&gt; sends the file to the browser (administrator only).</summary>
+    Private Function ServeAttachment(idText As String) As Boolean
+        Dim id As Integer
+        If Not Integer.TryParse(idText, id) Then Return False
+        IdentifyUser()
+        If Not IsAdmin Then
+            Response.StatusCode = 403
+            Response.End()
+            Return True
+        End If
+        Dim stored As String = "", fileName As String = "", contentType As String = ""
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Using cmd As New System.Data.OleDb.OleDbCommand("SELECT Stored_Name, File_Name, Content_Type FROM Order_Attachments WHERE Attachment_ID = ?", cn)
+                cmd.Parameters.AddWithValue("@i", id)
+                Using rd As System.Data.OleDb.OleDbDataReader = cmd.ExecuteReader()
+                    If rd.Read() Then
+                        stored = Convert.ToString(rd("Stored_Name")) : fileName = Convert.ToString(rd("File_Name")) : contentType = Convert.ToString(rd("Content_Type"))
+                    End If
+                End Using
+            End Using
+        End Using
+        Dim path As String = If(stored = "", "", System.IO.Path.Combine(Server.MapPath(AttachFolder), System.IO.Path.GetFileName(stored)))
+        Response.Clear()
+        If path = "" OrElse Not System.IO.File.Exists(path) Then
+            Response.StatusCode = 404
+            Response.Write("The file is not there any more.")
+            Response.End()
+            Return True
+        End If
+        Response.ContentType = If(contentType = "", "application/octet-stream", contentType)
+        Response.AddHeader("Content-Disposition", "inline; filename=""" & fileName.Replace("""", "") & """")
+        Response.TransmitFile(path)
+        Response.End()
+        Return True
     End Function
 
     ' ====================================================================
