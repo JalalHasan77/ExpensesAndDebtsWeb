@@ -704,6 +704,10 @@ a.file-tile { text-decoration: none; cursor: pointer; }
 .pv-grid td.mem { text-align: left; }
 .pv-grid tr.auto td { color: #6b7280; }
 .pv-ddl { min-width: 140px; padding: 3px 4px; font: inherit; }
+.pv-tools { margin: 0 0 8px; }
+.pv-wrap.hide-x .pvx { display: none; }
+.order-grid a.it-edit { color: inherit; text-decoration: none; display: block; cursor: pointer; }
+.order-grid a.it-edit:hover { text-decoration: underline; }
 /* Split payment: the round + next to Account, the payers list, and its dialog */
 .pv-grid td.pv-acc { white-space: nowrap; }
 .pv-split { display: inline-block; width: 20px; height: 20px; line-height: 18px; margin-left: 6px; border-radius: 50%; border: 1px solid #1a1464;
@@ -739,6 +743,7 @@ a.file-tile { text-decoration: none; cursor: pointer; }
 .modal-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .modal-row .lbl { width: 110px; font-weight: 600; font-size: 13.5px; }
 .modal-row .txt-input { max-width: 100%; }
+.modal-row .ddl-input { max-width: 220px; padding: 7px 34px 7px 12px; }
 .modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal-note { font-size: 13px; color: #475569; margin-bottom: 10px; white-space: pre-line; }
 .warn-text { font-size: 13px; color: #b91c1c; white-space: pre-line; margin-bottom: 8px; }
@@ -1033,6 +1038,21 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
             edApplyTxEx();
         }
         if (window.addEventListener) { window.addEventListener('load', edApplyTxEx); }
+
+        // Preview: hide / show the detail columns (Cash, Expense, Receivable, Payable and their ex columns), kept in hfPvEx
+        function edApplyPvEx() {
+            var wrap = document.getElementById('pvWrap'), hf = document.getElementById('hfPvEx'), btn = document.getElementById('btnPvEx');
+            if (!wrap) { return; }
+            var hidden = hf && hf.value === '1';
+            wrap.className = hidden ? 'pv-wrap hide-x' : 'pv-wrap';
+            if (btn) { btn.textContent = hidden ? 'Show detail columns' : 'Hide detail columns'; }
+        }
+        function edTogglePvEx() {
+            var hf = document.getElementById('hfPvEx');
+            if (hf) { hf.value = hf.value === '1' ? '0' : '1'; }
+            edApplyPvEx();
+        }
+        if (window.addEventListener) { window.addEventListener('load', edApplyPvEx); }
 
         // Split payment dialog: what was entered and what is left of the line's total
         function edSplitSum() {
@@ -1390,6 +1410,7 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                     <asp:Button ID="btnAddMember" runat="server" Text="Add New Member" CssClass="btn-op" CausesValidation="false" />
                                                                     <asp:Button ID="btnAddItem" runat="server" Text="Add New Item" CssClass="btn-op" CausesValidation="false" />
                                                                     <asp:Button ID="btnCalculate" runat="server" Text="Calculate" CssClass="btn-op" CausesValidation="false" />
+                                                                    <asp:Button ID="btnTransfer" runat="server" Text="Transfer" CssClass="btn-op" CausesValidation="false" ToolTip="Money from one account to another" />
                                                                     <asp:Button ID="btnNewOrder" runat="server" Text="New Order" CssClass="btn-op" CausesValidation="false"
                                                                         OnClientClick="return confirm('Start a new order?\nItems, quantities, Credit, Withdraw and the Preview will be cleared.');" />
                                                                     <asp:Button ID="btnLoadPrevious" runat="server" Text="Load Previous" CssClass="btn-op" CausesValidation="false" />
@@ -1445,14 +1466,17 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                 <asp:Button ID="btnProcess" runat="server" Text="Process" CssClass="btn-process" CausesValidation="false" />
                                                                             </asp:Panel>
 
+                                                                            <div class="pv-tools"><button type="button" id="btnPvEx" class="btn-op" onclick="edTogglePvEx();">Hide detail columns</button></div>
+                                                                            <asp:HiddenField ID="hfPvEx" runat="server" ClientIDMode="Static" />
+                                                                            <div id="pvWrap" class="pv-wrap">
                                                                             <table class="pv-grid">
                                                                                 <tr>
-                                                                                    <th>Member</th><th>exBalance</th><th>exCash</th><th>exExpense</th><th>exReceivable</th><th>exPayable</th>
+                                                                                    <th>Member</th><th>exBalance</th><th class="pvx">exCash</th><th class="pvx">exExpense</th><th class="pvx">exReceivable</th><th class="pvx">exPayable</th>
                                                                                     <th>Credit</th><th>Debt</th><th>OrderItems</th><th>Total</th>
                                                                                     <th>Account<br /><asp:DropDownList ID="ddlHeaderAccount" runat="server" CssClass="pv-ddl" AutoPostBack="true" /></th>
                                                                                     <th>Transaction Type<br /><asp:DropDownList ID="ddlHeaderType" runat="server" CssClass="pv-ddl" AutoPostBack="true" /></th>
                                                                                     <th>Paid From<br /><asp:DropDownList ID="ddlHeaderPaidFrom" runat="server" CssClass="pv-ddl" AutoPostBack="true" /></th>
-                                                                                    <th>Next Balance</th><th>Cash</th><th>Expense</th><th>Receivable</th><th>Payable</th>
+                                                                                    <th>Next Balance</th><th class="pvx">Cash</th><th class="pvx">Expense</th><th class="pvx">Receivable</th><th class="pvx">Payable</th>
                                                                                 </tr>
                                                                                 <asp:Repeater ID="rptPreview" runat="server">
                                                                                     <ItemTemplate>
@@ -1460,10 +1484,10 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                         <tr class='<%# If(CBool(Eval("AutoRow")), "auto", "") %>'>
                                                                                             <td class="mem"><%# Server.HtmlEncode(Convert.ToString(Eval("Name"))) %><asp:HiddenField ID="hfIdx" runat="server" /></td>
                                                                                             <td class="ex"><%# M(Eval("ExBalance")) %></td>
-                                                                                            <td class="ex"><%# M(Eval("ExCash")) %></td>
-                                                                                            <td class="ex"><%# M(Eval("ExExpense")) %></td>
-                                                                                            <td class="ex"><%# M(Eval("ExReceivable")) %></td>
-                                                                                            <td class="ex"><%# M(Eval("ExPayable")) %></td>
+                                                                                            <td class="ex pvx"><%# M(Eval("ExCash")) %></td>
+                                                                                            <td class="ex pvx"><%# M(Eval("ExExpense")) %></td>
+                                                                                            <td class="ex pvx"><%# M(Eval("ExReceivable")) %></td>
+                                                                                            <td class="ex pvx"><%# M(Eval("ExPayable")) %></td>
                                                                                             <td><%# M(Eval("Credit")) %></td>
                                                                                             <td><%# M(Eval("Debt")) %></td>
                                                                                             <td class="items"><%# HtmlLines(Eval("Lines")) %></td>
@@ -1472,14 +1496,15 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                             <td><asp:DropDownList ID="ddlType" runat="server" CssClass="pv-ddl" AutoPostBack="true" OnSelectedIndexChanged="PreviewSelection_Changed" /></td>
                                                                                             <td><asp:DropDownList ID="ddlPaidFrom" runat="server" CssClass="pv-ddl" AutoPostBack="true" OnSelectedIndexChanged="PreviewSelection_Changed" /></td>
                                                                                             <td class='b <%# NegCss(Eval("NextBalance")) %>'><%# M(Eval("NextBalance")) %></td>
-                                                                                            <td class="b"><%# M(Eval("Cash")) %></td>
-                                                                                            <td class="b"><%# M(Eval("Expense")) %></td>
-                                                                                            <td class="b"><%# M(Eval("Receivable")) %></td>
-                                                                                            <td class="b"><%# M(Eval("Payable")) %></td>
+                                                                                            <td class="b pvx"><%# M(Eval("Cash")) %></td>
+                                                                                            <td class="b pvx"><%# M(Eval("Expense")) %></td>
+                                                                                            <td class="b pvx"><%# M(Eval("Receivable")) %></td>
+                                                                                            <td class="b pvx"><%# M(Eval("Payable")) %></td>
                                                                                         </tr>
                                                                                     </ItemTemplate>
                                                                                 </asp:Repeater>
                                                                             </table>
+                                                                            </div>
                                                                             <asp:Label ID="lblNoPreview" runat="server" CssClass="tab-note" Text="Click Calculate to build the Preview." />
 
                                                                         </div>
@@ -1551,6 +1576,34 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                     </div>
                                                                 </asp:Panel>
 
+                                                                <%-- ===== Dialog: Transfer (money from one account to another) ===== --%>
+                                                                <asp:Panel ID="pnlTransfer" runat="server" CssClass="modal-back" Visible="false" DefaultButton="btnXferSave">
+                                                                    <div class="modal-box">
+                                                                        <h3>Transfer</h3>
+                                                                        <div class="modal-note">Money from one account to another, optionally through a third (Via), in one order. Save fills in a new order; then Calculate and Process it like any order. Via: the money comes in and goes out again (its balance ends the same). Between two people, tick the box when the receiver owes the sender.</div>
+                                                                        <div class="modal-row"><span class="lbl">From:</span>
+                                                                            <asp:DropDownList ID="ddlXferFromPerson" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                            <asp:DropDownList ID="ddlXferFromFund" runat="server" CssClass="ddl-input" /></div>
+                                                                        <div class="modal-row"><span class="lbl">Via:</span>
+                                                                            <asp:DropDownList ID="ddlXferViaPerson" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                            <asp:DropDownList ID="ddlXferViaFund" runat="server" CssClass="ddl-input" />
+                                                                            <span class="acc-hint">optional: an account the money passed through</span></div>
+                                                                        <div class="modal-row"><span class="lbl">To:</span>
+                                                                            <asp:DropDownList ID="ddlXferToPerson" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                            <asp:DropDownList ID="ddlXferToFund" runat="server" CssClass="ddl-input" /></div>
+                                                                        <div class="modal-row"><span class="lbl"></span><asp:CheckBox ID="chkXferOwes" runat="server" Checked="true" Text="The receiver owes the sender (a loan); untick for a gift / own money" /></div>
+                                                                        <div class="modal-row"><span class="lbl">Amount:</span><asp:TextBox ID="txtXferAmount" runat="server" CssClass="txt-input" MaxLength="15" placeholder="0.000" /></div>
+                                                                        <div class="modal-row"><span class="lbl">Date:</span><asp:TextBox ID="txtXferDate" runat="server" CssClass="txt-input" TextMode="Date" /></div>
+                                                                        <div class="modal-row"><span class="lbl">Time:</span><asp:TextBox ID="txtXferTime" runat="server" CssClass="txt-input" TextMode="Time" /></div>
+                                                                        <div class="modal-row"><span class="lbl">Note:</span><asp:TextBox ID="txtXferNote" runat="server" CssClass="txt-input" MaxLength="200" placeholder="e.g. bank reference" /></div>
+                                                                        <asp:Label ID="lblXferErr" runat="server" CssClass="warn-text" Visible="false" />
+                                                                        <div class="modal-btns">
+                                                                            <asp:Button ID="btnXferSave" runat="server" Text="Save" CssClass="btn-save" CausesValidation="false" />
+                                                                            <asp:Button ID="btnXferCancel" runat="server" Text="Cancel" CssClass="btn-cancel" CausesValidation="false" />
+                                                                        </div>
+                                                                    </div>
+                                                                </asp:Panel>
+
                                                                 <%-- ===== Dialog: Add New Member ===== --%>
                                                                 <asp:Panel ID="pnlAddMember" runat="server" CssClass="modal-back" Visible="false">
                                                                     <div class="modal-box">
@@ -1593,11 +1646,12 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                 <%-- ===== Dialog: Add New Item ===== --%>
                                                                 <asp:Panel ID="pnlAddItem" runat="server" CssClass="modal-back" Visible="false">
                                                                     <div class="modal-box">
-                                                                        <h3>Add New Item</h3>
+                                                                        <h3><asp:Label ID="lblItemDlgTitle" runat="server" Text="Add New Item" /></h3>
                                                                         <div class="modal-row"><span class="lbl">Title:</span><asp:TextBox ID="txtNewItemTitle" runat="server" CssClass="txt-input" /></div>
                                                                         <div class="modal-row"><span class="lbl">Price:</span><asp:TextBox ID="txtNewItemPrice" runat="server" CssClass="txt-input" TextMode="Number" step="0.001" onfocus="this.select();" /></div>
                                                                         <div class="modal-btns">
                                                                             <asp:Button ID="btnAddItemOk" runat="server" Text="OK" CssClass="btn-save" CausesValidation="false" />
+                                                                            <asp:Button ID="btnAddItemDelete" runat="server" Text="Delete" CssClass="btn-op btn-danger" CausesValidation="false" Visible="false" />
                                                                             <asp:Button ID="btnAddItemCancel" runat="server" Text="Cancel" CssClass="btn-cancel" CausesValidation="false" />
                                                                         </div>
                                                                     </div>

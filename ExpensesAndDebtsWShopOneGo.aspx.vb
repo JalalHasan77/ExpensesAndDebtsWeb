@@ -121,6 +121,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Public Property Preview As New List(Of PreviewLine)
         Public Property SplitKey As String = ""                  ' the line whose Split payment dialog is open
         Public Property SplitDraft As New List(Of SplitPart)     ' that dialog's rows, until Save
+        Public Property PresetPayers As New List(Of String)       ' Transfer: "lineKey|payer account|fund" set at every Calculate
         Public Property PreviewBuilt As Boolean
         Public Property PreviewCurrent As Boolean
         Public Property StatusKind As String = ""            ' "", ok, bad, warn, info, done
@@ -1004,6 +1005,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
             Dim postedShop As String = Request.Form("shopFilter")
             If postedShop IsNot Nothing Then State.ShopFilter = postedShop
             SyncFromUi()   ' only the administrator has the Order tab
+            ' A click on an item's title in the Order grid: open it to edit or delete
+            If Request.Form("__EVENTTARGET") = "editItem" Then OpenItemEditor(Request.Form("__EVENTARGUMENT"))
         End If
     End Sub
 
@@ -1358,7 +1361,13 @@ Partial Class ExpensesAndDebtsWShopOneGo
         End If
         sb.Append("</td>")
         For Each it As ItemCol In st.Items
-            sb.AppendFormat("<td class=""it"">{0}</td>", Server.HtmlEncode(it.Title))
+            If IsAdmin AndAlso Not IsViewing Then
+                ' click the title: edit (or delete) the item
+                sb.AppendFormat("<td class=""it""><a class=""it-edit"" href=""javascript:__doPostBack('editItem','{1}')"" title=""Edit or delete this item"">{0}</a></td>",
+                                Server.HtmlEncode(it.Title), st.Items.IndexOf(it))
+            Else
+                sb.AppendFormat("<td class=""it"">{0}</td>", Server.HtmlEncode(it.Title))
+            End If
         Next
         sb.Append("</tr>")
 
@@ -1521,7 +1530,24 @@ Partial Class ExpensesAndDebtsWShopOneGo
         ' Someone frozen who already has something in this order stays, so nothing typed is lost (Process will say they are frozen)
         For Each old As MemberLine In st.Members
             If fresh.Any(Function(x) SameName(x.LineKey, old.LineKey)) Then Continue For
-            If old.Credit <> 0D OrElse old.Withdraw <> 0D OrElse old.Qty.Any(Function(q) q <> 0D) Then fresh.Add(old)
+            If Not (old.Credit <> 0D OrElse old.Withdraw <> 0D OrElse old.Qty.Any(Function(q) q <> 0D)) Then Continue For
+            ' A person's own row from before their accounts were made: what was typed goes to their account
+            ' (their Cash account, else their first), never to the person (a person has no fund)
+            Dim oldId As String = old.Id
+            Dim target As MemberLine = fresh.Where(Function(x) Not x.IsShopLine AndAlso SameName(x.OwnerId, oldId)).
+                                             OrderBy(Function(x) If(SameName(x.ShortName, DefaultAccountName), 0, 1)).FirstOrDefault()
+            If target Is Nothing OrElse old.IsShopLine Then
+                fresh.Add(old)
+                Continue For
+            End If
+            target.Credit += old.Credit
+            target.Withdraw += old.Withdraw
+            For c As Integer = 0 To old.Qty.Count - 1
+                While target.Qty.Count <= c
+                    target.Qty.Add(0D)
+                End While
+                target.Qty(c) += old.Qty(c)
+            Next
         Next
         st.Members = fresh
         If st.PreviewBuilt Then MarkPreviewOutdated()
@@ -1766,9 +1792,9 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 {"", "After the purchase: profit, stock and members (from the new balances above)",
                  "Not sold: from stock to loss (from the new balances above)",
                  "Zeroing: profit and loss to the budget (from the new balances above)"}(p.Section) & "</div>" &
-                "<table class=""pv-grid""><tr><th>Member</th><th>exBalance</th><th>exCash</th><th>exExpense</th><th>exReceivable</th><th>exPayable</th>" &
+                "<table class=""pv-grid""><tr><th>Member</th><th>exBalance</th><th class=""pvx"">exCash</th><th class=""pvx"">exExpense</th><th class=""pvx"">exReceivable</th><th class=""pvx"">exPayable</th>" &
                 "<th>Credit</th><th>Debt</th><th>OrderItems</th><th>Total</th><th>Account</th><th>Transaction Type</th><th>Paid From</th>" &
-                "<th>Next Balance</th><th>Cash</th><th>Expense</th><th>Receivable</th><th>Payable</th></tr>"
+                "<th>Next Balance</th><th class=""pvx"">Cash</th><th class=""pvx"">Expense</th><th class=""pvx"">Receivable</th><th class=""pvx"">Payable</th></tr>"
         End If
 
         Dim ddlAccount As DropDownList = CType(e.Item.FindControl("ddlAccount"), DropDownList)
@@ -2253,7 +2279,58 @@ Partial Class ExpensesAndDebtsWShopOneGo
 
     ' ---------- Add New Item (adds a column) ----------
 
+    ''' <summary>The item column being edited in the item dialog (-1: adding a new item).</summary>
+    Private Property EditItemIndex As Integer
+        Get
+            Dim v As Object = ViewState("EditItemIndex")
+            Return If(v Is Nothing, -1, CInt(v))
+        End Get
+        Set(value As Integer)
+            ViewState("EditItemIndex") = value
+        End Set
+    End Property
+
+    ''' <summary>The item dialog for an existing column: its title and price, with Delete.</summary>
+    Private Sub OpenItemEditor(arg As String)
+        Dim st As OrderState = State
+        Dim c As Integer
+        If IsViewing OrElse Not Integer.TryParse(arg, c) OrElse c < 0 OrElse c >= st.Items.Count Then Return
+        Dim it As ItemCol = st.Items(c)
+        EditItemIndex = c
+        lblItemDlgTitle.Text = "Edit Item"
+        txtNewItemTitle.Text = it.Title
+        txtNewItemPrice.Text = Money(it.Price)
+        txtNewItemTitle.Enabled = Not it.IsProfits    ' the Profits column: only Delete
+        txtNewItemPrice.Enabled = Not it.IsProfits
+        btnAddItemDelete.Visible = True
+        btnAddItemDelete.OnClientClick = "return confirm(" & HttpUtility.JavaScriptStringEncode("Delete the item """ & it.Title & """ and its quantities from the order?", True) & ");"
+        pnlAddItem.Visible = True
+        mvOrder.ActiveViewIndex = 0
+    End Sub
+
+    Protected Sub btnAddItemDelete_Click(sender As Object, e As EventArgs) Handles btnAddItemDelete.Click
+        If Not IsAdmin OrElse IsViewing Then Return
+        Dim st As OrderState = State
+        Dim c As Integer = EditItemIndex
+        EditItemIndex = -1
+        pnlAddItem.Visible = False
+        mvOrder.ActiveViewIndex = 0
+        If c < 0 OrElse c >= st.Items.Count Then Return
+        Dim title As String = st.Items(c).Title
+        st.Items.RemoveAt(c)
+        For Each mline As MemberLine In st.Members
+            If c < mline.Qty.Count Then mline.Qty.RemoveAt(c)
+        Next
+        MarkPreviewOutdated()
+        ShowMsg("The item """ & title & """ was deleted from the order.", False)
+    End Sub
+
     Protected Sub btnAddItem_Click(sender As Object, e As EventArgs) Handles btnAddItem.Click
+        EditItemIndex = -1
+        lblItemDlgTitle.Text = "Add New Item"
+        txtNewItemTitle.Enabled = True
+        txtNewItemPrice.Enabled = True
+        btnAddItemDelete.Visible = False
         txtNewItemTitle.Text = ""
         txtNewItemPrice.Text = Money(0D)
         pnlAddItem.Visible = True
@@ -2261,17 +2338,29 @@ Partial Class ExpensesAndDebtsWShopOneGo
     End Sub
 
     Protected Sub btnAddItemCancel_Click(sender As Object, e As EventArgs) Handles btnAddItemCancel.Click
+        EditItemIndex = -1
         pnlAddItem.Visible = False
     End Sub
 
     Protected Sub btnAddItemOk_Click(sender As Object, e As EventArgs) Handles btnAddItemOk.Click
         If Not IsAdmin Then Return   ' administrator only
         Dim title As String = txtNewItemTitle.Text.Trim()
+        If title = "" AndAlso EditItemIndex >= 0 AndAlso EditItemIndex < State.Items.Count AndAlso State.Items(EditItemIndex).IsProfits Then title = ProfitsItemTitle
         If title = "" Then
             ShowMsg("Please enter a title.", True)
             Return
         End If
-        AddItemColumn(title, Math.Round(ParseNumber(txtNewItemPrice.Text), 3))
+        Dim c As Integer = EditItemIndex
+        EditItemIndex = -1
+        If c >= 0 AndAlso c < State.Items.Count Then
+            ' editing: the item's title and price (the quantities stay)
+            If Not State.Items(c).IsProfits Then
+                State.Items(c).Title = title
+                State.Items(c).Price = Math.Round(ParseNumber(txtNewItemPrice.Text), 3)
+            End If
+        Else
+            AddItemColumn(title, Math.Round(ParseNumber(txtNewItemPrice.Text), 3))
+        End If
         MarkPreviewOutdated()
         pnlAddItem.Visible = False
         mvOrder.ActiveViewIndex = 0
@@ -2837,6 +2926,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
     ' ---------- Calculate ----------
 
     Protected Sub btnCalculate_Click(sender As Object, e As EventArgs) Handles btnCalculate.Click
+        RefreshOrderMembers()   ' members / accounts made since the order was started (keeps what was typed)
         BuildPreview()
         mvOrder.ActiveViewIndex = 1
     End Sub
@@ -3182,6 +3272,17 @@ Partial Class ExpensesAndDebtsWShopOneGo
             st.Preview.Add(p)
         Next
 
+        ' A Transfer: the receiver's row is paid by the sender's account
+        For Each preset As String In st.PresetPayers
+            Dim parts As String() = preset.Split(New String() {PaySep}, StringSplitOptions.None)
+            If parts.Length < 3 Then Continue For
+            Dim key As String = parts(0)
+            Dim pr As PreviewLine = st.Preview.FirstOrDefault(Function(x) Not x.AutoRow AndAlso SameName(x.LineKey, key))
+            If pr Is Nothing Then Continue For
+            pr.Account = parts(1)
+            RefreshPaidFrom(pr)
+            If pr.PaidFromOptions.Contains(parts(2)) Then pr.PaidFrom = parts(2)
+        Next
         st.PreviewBuilt = True
         RecalculatePreview()
     End Sub
@@ -4781,6 +4882,167 @@ Partial Class ExpensesAndDebtsWShopOneGo
         cn.Open()
         Return cn
     End Function
+
+    ' ====================================================================
+    '  TRANSFER (Order tab): money from one account to another, with its date and a note (e.g. the bank reference),
+    '  so each account's Transactions can be compared with the bank statement.
+    '    two people's accounts : a cash loan - the From account's money goes down, the To account's goes up,
+    '                            and the To person owes the From person the amount (shown in who owes whom);
+    '    one person's accounts : the money just moves (no debt).
+    ' ====================================================================
+
+    ''' <summary>The people (and members without accounts) for the Transfer lists.</summary>
+    Private Function TransferPeople() As List(Of Member)
+        Return LedgerMembers().Where(Function(m) m.IsActive AndAlso m.MemberType <> MemberTypes.Bank AndAlso Not IsAccountMember(m)).
+                               OrderBy(Function(m) m.Name).ToList()
+    End Function
+
+    ''' <summary>The funds a person can send from / receive into: one per account ("BBK 4082"), value = the fund's id.</summary>
+    Private Function TransferFunds(personId As String) As List(Of ListItem)
+        Dim items As New List(Of ListItem)
+        If personId = "" Then Return items
+        Dim holders As List(Of Member) = AccountsOfPerson(personId, True)
+        If holders.Count = 0 Then
+            Dim self As Member = LedgerMembers().FirstOrDefault(Function(m) SameName(m.Id, personId))
+            If self IsNot Nothing Then holders.Add(self)
+        End If
+        For Each acc As Member In holders
+            Dim funds As List(Of Account) = FundsOf(acc.Id)
+            Dim shortName As String = If(IsAccountMember(acc), ShortAccountName(acc), "")
+            For Each f As Account In funds
+                Dim text As String = If(shortName = "", f.Name.Trim(), If(funds.Count = 1, shortName, shortName & " - " & f.Name.Trim()))
+                items.Add(New ListItem(text, f.Id.ToString(CultureInfo.InvariantCulture)))
+            Next
+        Next
+        Return items
+    End Function
+
+    Private Sub FillTransferPeople(ddl As DropDownList, selected As String)
+        ddl.Items.Clear()
+        ddl.Items.Add(New ListItem("", ""))
+        For Each p As Member In TransferPeople()
+            ddl.Items.Add(New ListItem(p.Name, p.Id))
+        Next
+        If ddl.Items.FindByValue(If(selected, "")) IsNot Nothing Then ddl.SelectedValue = selected
+    End Sub
+
+    Private Sub FillTransferFunds(ddl As DropDownList, personId As String, selected As String)
+        ddl.Items.Clear()
+        ddl.Items.AddRange(TransferFunds(personId).ToArray())
+        If ddl.Items.Count = 0 Then ddl.Items.Add(New ListItem("", ""))
+        If ddl.Items.FindByValue(If(selected, "")) IsNot Nothing Then ddl.SelectedValue = selected
+    End Sub
+
+    Protected Sub btnTransfer_Click(sender As Object, e As EventArgs) Handles btnTransfer.Click
+        If Not IsAdmin Then Return
+        FillTransferPeople(ddlXferFromPerson, "")
+        FillTransferFunds(ddlXferFromFund, "", "")
+        FillTransferPeople(ddlXferToPerson, "")
+        FillTransferFunds(ddlXferToFund, "", "")
+        FillTransferPeople(ddlXferViaPerson, "")
+        FillTransferFunds(ddlXferViaFund, "", "")
+        chkXferOwes.Checked = True
+        txtXferAmount.Text = ""
+        txtXferDate.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        txtXferTime.Text = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)
+        txtXferNote.Text = ""
+        lblXferErr.Visible = False
+        pnlTransfer.Visible = True
+    End Sub
+
+    Protected Sub ddlXferFromPerson_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ddlXferFromPerson.SelectedIndexChanged
+        FillTransferFunds(ddlXferFromFund, ddlXferFromPerson.SelectedValue, "")
+        pnlTransfer.Visible = True
+    End Sub
+
+    Protected Sub ddlXferToPerson_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ddlXferToPerson.SelectedIndexChanged
+        FillTransferFunds(ddlXferToFund, ddlXferToPerson.SelectedValue, "")
+        pnlTransfer.Visible = True
+    End Sub
+
+    Protected Sub ddlXferViaPerson_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ddlXferViaPerson.SelectedIndexChanged
+        FillTransferFunds(ddlXferViaFund, ddlXferViaPerson.SelectedValue, "")
+        pnlTransfer.Visible = True
+    End Sub
+
+    Protected Sub btnXferCancel_Click(sender As Object, e As EventArgs) Handles btnXferCancel.Click
+        pnlTransfer.Visible = False
+    End Sub
+
+    Protected Sub btnXferSave_Click(sender As Object, e As EventArgs) Handles btnXferSave.Click
+        If Not IsAdmin Then Return
+        pnlTransfer.Visible = True
+        Dim fail As Action(Of String) =
+            Sub(text)
+                lblXferErr.Text = Server.HtmlEncode(text)
+                lblXferErr.Visible = True
+            End Sub
+        Dim fromFund As Integer, viaFund As Integer, toFund As Integer, amount As Decimal
+        If Not Integer.TryParse(ddlXferFromFund.SelectedValue, fromFund) OrElse fromFund = 0 Then fail("Pick who sends the money and from which account.") : Return
+        If Not Integer.TryParse(ddlXferToFund.SelectedValue, toFund) OrElse toFund = 0 Then fail("Pick who receives the money and into which account.") : Return
+        If ddlXferViaPerson.SelectedValue <> "" Then
+            If Not Integer.TryParse(ddlXferViaFund.SelectedValue, viaFund) OrElse viaFund = 0 Then fail("Pick the account the money passed through (or leave Via empty).") : Return
+        End If
+        If Not TryAmount(txtXferAmount.Text, False, amount) OrElse amount <= 0D Then fail("Type the amount (more than 0).") : Return
+        Dim day As Date
+        If Not Date.TryParseExact(txtXferDate.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, day) Then fail("Pick the date.") : Return
+        Dim tm As Date
+        If Not Date.TryParseExact(txtXferTime.Text.Trim(), {"HH:mm", "HH:mm:ss", "H:mm"}, CultureInfo.InvariantCulture, DateTimeStyles.None, tm) Then fail("Type the time (e.g. 14:30).") : Return
+
+        Dim accountOfFund As Func(Of Integer, Account) = Function(id) LedgerAccounts().FirstOrDefault(Function(a) a.Id = id)
+        Dim fa As Account = accountOfFund(fromFund), ta As Account = accountOfFund(toFund)
+        Dim va As Account = If(viaFund <> 0, accountOfFund(viaFund), Nothing)
+        If fa Is Nothing OrElse ta Is Nothing OrElse (viaFund <> 0 AndAlso va Is Nothing) Then fail("One of the accounts was not found: open the dialog again.") : Return
+        If SameName(fa.MemberId, ta.MemberId) Then fail("From and To are the same account: pick two different accounts.") : Return
+        If va IsNot Nothing AndAlso (SameName(va.MemberId, fa.MemberId) OrElse SameName(va.MemberId, ta.MemberId)) Then fail("Via must be another account than From and To.") : Return
+        Dim ownerOfAcc As Func(Of String, String) =
+            Function(id)
+                Dim m As Member = LedgerMembers().FirstOrDefault(Function(x) SameName(x.Id, id))
+                Return If(m IsNot Nothing AndAlso IsAccountMember(m), OwnerOf(id), id)
+            End Function
+        ' the receiver owes the sender only between two people, and only when ticked
+        Dim owes As Boolean = chkXferOwes.Checked AndAlso Not SameName(ownerOfAcc(fa.MemberId), ownerOfAcc(ta.MemberId))
+        Dim note As String = txtXferNote.Text.Trim()
+
+        ' A new order, filled in: Calculate and Process save it like any other order
+        ResetOrder()
+        Dim st As OrderState = State
+        Dim lineOf As Func(Of String, MemberLine) = Function(id) st.Members.FirstOrDefault(Function(x) Not x.IsShopLine AndAlso SameName(x.Id, id))
+        Dim fromLine As MemberLine = lineOf(fa.MemberId), toLine As MemberLine = lineOf(ta.MemberId)
+        Dim viaLine As MemberLine = If(va Is Nothing, Nothing, lineOf(va.MemberId))
+        For Each pair As Tuple(Of MemberLine, String) In {Tuple.Create(fromLine, fa.MemberId), Tuple.Create(toLine, ta.MemberId),
+                                                          Tuple.Create(viaLine, If(va Is Nothing, "", va.MemberId))}
+            If pair.Item1 Is Nothing AndAlso pair.Item2 <> "" Then
+                fail(LedgerName(pair.Item2) & " is not on the order grid (frozen, or a _Spent loan).")
+                Return
+            End If
+        Next
+        st.Source = "Transfer" & If(note = "", "", " " & note)
+        st.OrderDate = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        st.OrderNo = tm.ToString("HH:mm", CultureInfo.InvariantCulture)
+
+        ' Via: the money comes in and goes straight out again (Credit and Withdraw on its row; its balance ends the same)
+        If viaLine IsNot Nothing Then
+            viaLine.Credit += amount
+            viaLine.Withdraw += amount
+        End If
+        ' To: the money comes in (Credit)
+        toLine.Credit += amount
+        If owes Then
+            ' ... and the sender pays it (Withdraw on To's row, paid from the sender's account): To owes From
+            toLine.Withdraw += amount
+            st.PresetPayers.Add(toLine.LineKey & PaySep & fromLine.Name & PaySep & fa.Name)
+        Else
+            ' ... and it leaves the sender's account (Withdraw on From's row): nobody owes anybody
+            fromLine.Withdraw += amount
+        End If
+        pnlTransfer.Visible = False
+        mvOrder.ActiveViewIndex = 0
+        ShowMsg("Transfer filled in: " & Money(amount) & " from " & fromLine.Name &
+                If(viaLine Is Nothing, "", " via " & viaLine.Name) & " to " & toLine.Name &
+                If(owes, " (" & LedgerName(ownerOfAcc(ta.MemberId)) & " owes " & LedgerName(ownerOfAcc(fa.MemberId)) & ")", " (no debt)") &
+                ". Click Calculate, check the Preview, then Process.", False)
+    End Sub
 
     ' ====================================================================
     '  ATTACHMENTS (Order | Preview | Attachments): receipts and other files of an order
