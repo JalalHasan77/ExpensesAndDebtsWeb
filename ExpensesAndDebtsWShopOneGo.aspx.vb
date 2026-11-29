@@ -121,6 +121,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Public Property Preview As New List(Of PreviewLine)
         Public Property SplitKey As String = ""                  ' the line whose Split payment dialog is open
         Public Property SplitDraft As New List(Of SplitPart)     ' that dialog's rows, until Save
+        Public Property Paybacks As New List(Of String)           ' Transfer, Pay back: "sender account|receiver account|amount"
+        Public Property HeaderPerson As String = ""               ' Preview: the person picked in the Account header
         Public Property PresetPayers As New List(Of String)       ' Transfer: "lineKey|payer account|fund" set at every Calculate
         Public Property PreviewBuilt As Boolean
         Public Property PreviewCurrent As Boolean
@@ -1200,7 +1202,6 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 If Not p.AccountLocked Then p.Account = pickedAccount
                 p.PaidFrom = If(cut >= 0, pickedFrom.Substring(cut + 1), pickedFrom)
             End If
-            If Not p.TypeLocked Then p.TxType = CType(ri.FindControl("ddlType"), DropDownList).SelectedValue
         Next
         For Each m As MemberLine In st.Members.Where(Function(x) x.IsShopLine)
             m.Credit = 0D : m.Withdraw = 0D   ' the shop's goods lines have no Credit / Withdraw
@@ -1263,6 +1264,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Next
         btnAddMember.Enabled = Not viewing
         btnAddItem.Enabled = Not viewing
+        btnPickItems.Enabled = Not viewing
+        btnPickSource.Visible = Not viewing
         btnCalculate.Enabled = Not viewing
         btnCreateProfits.Enabled = Not viewing AndAlso ProfitsIndex(st) < 0
         btnNewOrder.CssClass = "btn-op" & If(viewing, " gold", "")
@@ -1277,11 +1280,9 @@ Partial Class ExpensesAndDebtsWShopOneGo
         rptMembers.DataBind()
 
         ' Preview
-        FillDropDown(ddlHeaderAccount, PayerPersons(st), "")
-        FillDropDown(ddlHeaderType, TransactionTypes, "")
-        FillDropDown(ddlHeaderPaidFrom, st.Preview.SelectMany(Function(p) p.PaidFromOptions).Distinct(StringComparer.OrdinalIgnoreCase), "")
+        FillDropDown(ddlHeaderAccount, PayerPersons(st), st.HeaderPerson)
+        FillHeaderPaidFrom(st)
         ddlHeaderAccount.Enabled = Not viewing
-        ddlHeaderType.Enabled = Not viewing
         ddlHeaderPaidFrom.Enabled = Not viewing
         btnCancelOrder.Visible = viewing AndAlso IsAdmin AndAlso Not st.IsCancelled
         rptPreview.DataSource = st.Preview
@@ -1798,14 +1799,13 @@ Partial Class ExpensesAndDebtsWShopOneGo
         End If
 
         Dim ddlAccount As DropDownList = CType(e.Item.FindControl("ddlAccount"), DropDownList)
-        Dim ddlType As DropDownList = CType(e.Item.FindControl("ddlType"), DropDownList)
         Dim ddlPaidFrom As DropDownList = CType(e.Item.FindControl("ddlPaidFrom"), DropDownList)
         Dim lnkSplit As LinkButton = CType(e.Item.FindControl("lnkSplit"), LinkButton)
         Dim litSplit As Literal = CType(e.Item.FindControl("litSplit"), Literal)
         litSplit.Text = ""
         If p.AutoRow Then
             ' A member the order changes without a line of their own (payer, the shop): figures only
-            ddlAccount.Visible = False : ddlType.Visible = False : ddlPaidFrom.Visible = False
+            ddlAccount.Visible = False : ddlPaidFrom.Visible = False
             lnkSplit.Visible = False
             Return
         End If
@@ -1813,7 +1813,6 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Dim shopOrder As ShopOrderAccounts = ShopOrderOf(State)
         If shopOrder IsNot Nothing AndAlso Not IsLineOfShop(shopOrder, p.MemberId) Then accountChoices.Insert(0, OnAccountName(shopOrder))
         FillDropDown(ddlAccount, accountChoices, p.Account)
-        FillDropDown(ddlType, TransactionTypes, p.TxType)
         ddlPaidFrom.Items.Clear()
         For Each fundName As String In p.PaidFromOptions
             ddlPaidFrom.Items.Add(New ListItem(fundName, fundName))
@@ -1839,7 +1838,6 @@ Partial Class ExpensesAndDebtsWShopOneGo
 
         Dim editable As Boolean = Not IsViewing
         ddlAccount.Enabled = editable AndAlso Not p.AccountLocked
-        ddlType.Enabled = editable AndAlso Not p.TypeLocked
         ddlPaidFrom.Enabled = editable AndAlso (p.PaidFromOptions.Count > 0 OrElse ddlPaidFrom.Items.Count > 1)
 
         ' Split payment: the round + (an Expense row of a member); when split, the payers instead of the dropdowns
@@ -2942,7 +2940,11 @@ Partial Class ExpensesAndDebtsWShopOneGo
     End Sub
 
     Protected Sub ddlHeaderAccount_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ddlHeaderAccount.SelectedIndexChanged
-        If ddlHeaderAccount.SelectedValue = "" Then Return
+        State.HeaderPerson = ddlHeaderAccount.SelectedValue   ' the Paid From header then lists this person's accounts
+        If ddlHeaderAccount.SelectedValue = "" Then
+            RecalculatePreview()
+            Return
+        End If
         For Each p As PreviewLine In State.Preview
             If p.AutoRow OrElse p.AccountLocked Then Continue For
             p.Account = If(UsesPersonPayer(p), DefaultAccountOf(State, ddlHeaderAccount.SelectedValue, p.Name), ddlHeaderAccount.SelectedValue)
@@ -2951,22 +2953,46 @@ Partial Class ExpensesAndDebtsWShopOneGo
         RecalculatePreview()
     End Sub
 
-    Protected Sub ddlHeaderType_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ddlHeaderType.SelectedIndexChanged
-        If ddlHeaderType.SelectedValue = "" Then Return
-        For Each p As PreviewLine In State.Preview
-            If p.AutoRow OrElse p.TypeLocked Then Continue For
-            p.TxType = ddlHeaderType.SelectedValue
-            RefreshPaidFrom(p)
+    ''' <summary>
+    ''' The Paid From header: the accounts of the person picked in the Account header (or of every person,
+    ''' "Person - Account", when none is picked). Value "account|fund", as in the rows.
+    ''' </summary>
+    Private Sub FillHeaderPaidFrom(st As OrderState)
+        ddlHeaderPaidFrom.Items.Clear()
+        ddlHeaderPaidFrom.Items.Add(New ListItem("", ""))
+        Dim persons As List(Of String) = If(st.HeaderPerson <> "", New List(Of String) From {st.HeaderPerson}, PayerPersons(st))
+        For Each person As String In persons
+            For Each li As ListItem In PaidFromChoices(st, TxNormal, "", person)
+                If ddlHeaderPaidFrom.Items.FindByValue(li.Value) IsNot Nothing Then Continue For
+                ddlHeaderPaidFrom.Items.Add(New ListItem(If(st.HeaderPerson <> "", li.Text, person & " - " & li.Text), li.Value))
+            Next
         Next
-        RecalculatePreview()
     End Sub
 
-    ''' <summary>One fund for every line that offers it.</summary>
+    ''' <summary>One account for every row: each row is then paid from it (when that account can pay for the row).</summary>
     Protected Sub ddlHeaderPaidFrom_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ddlHeaderPaidFrom.SelectedIndexChanged
         Dim value As String = ddlHeaderPaidFrom.SelectedValue
         If value = "" Then Return
+        Dim cut As Integer = value.IndexOf(PaySep)
+        Dim accName As String = If(cut >= 0, value.Substring(0, cut), "")
+        Dim fund As String = If(cut >= 0, value.Substring(cut + 1), value)
+        If accName <> "" Then State.HeaderPerson = PayerPerson(State, accName)
         For Each p As PreviewLine In State.Preview
-            If Not p.AutoRow AndAlso p.PaidFromOptions.Contains(value) Then p.PaidFrom = value
+            If p.AutoRow Then Continue For
+            If UsesPersonPayer(p) AndAlso accName <> "" Then
+                Dim oldAccount As String = p.Account, oldFrom As String = p.PaidFrom
+                p.Account = accName
+                RefreshPaidFrom(p)
+                If p.PaidFromOptions.Contains(fund) Then
+                    p.PaidFrom = fund
+                Else
+                    p.Account = oldAccount          ' this account cannot pay for this row: keep what it had
+                    RefreshPaidFrom(p)
+                    p.PaidFrom = oldFrom
+                End If
+            ElseIf p.PaidFromOptions.Contains(fund) Then
+                p.PaidFrom = fund
+            End If
         Next
         RecalculatePreview()
     End Sub
@@ -3324,7 +3350,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         End If
         Try
             Dim doc As OrderDocument = BuildOrderDocument(st)
-            If doc.Lines.Count > 0 Then preview = Ledger.PreviewOrder(doc)
+            If doc.Lines.Count > 0 Then preview = PreviewOrderWithPaybacks(doc)
         Catch ex As LedgerException
             problem = ex.Message
         Catch ex As Exception
@@ -3502,7 +3528,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
                     If jj.Entries.Count > 0 Then Ledger.Preview(jj)
                 Next
             Else
-                Ledger.PreviewOrder(doc)
+                PreviewOrderWithPaybacks(doc)
             End If
         Catch ex As LedgerException
             ShowMsg("Nothing can be saved: " & ex.Message, True)
@@ -3590,7 +3616,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 Next
                 savedId = String.Join(", ", saved)
             Else
-                Ledger.PostOrder(doc)
+                PostOrderWithPaybacks(doc)
                 savedId = doc.OrderId
             End If
         Catch ex As Exception
@@ -3608,6 +3634,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
             loanNote = " The loan accounts were not updated: " & ex.Message
         End Try
         LinkDraftAttachments(st.DraftKey, savedId.Split(" "c)(0))   ' the Attachments join the saved order
+        RememberOrderCatalog(st)   ' its source and items show in the lists next time
         ResetOrder()
         If savedId.Contains("""") Then
             ShowMsg("Orders saved: " & savedId & "." & loanNote, loanNote <> "")   ' a shop order: four entries
@@ -3881,12 +3908,22 @@ Partial Class ExpensesAndDebtsWShopOneGo
         If it IsNot Nothing Then ddl.SelectedValue = it.Value
     End Sub
 
+    ''' <summary>The Order_IDs of the cancelled orders (their journal was reversed).</summary>
+    Private Function CancelledOrderIds() As HashSet(Of String)
+        Dim ids As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Dim q As LedgerQueries = LQ()
+        For Each j As Journal In Ledger.Store.GetJournals().Where(Function(x) x.JournalType = JournalTypes.Order)
+            If q.IsCancelled(j.Id) AndAlso Not String.IsNullOrEmpty(j.OrderId) Then ids.Add(j.OrderId.Trim())
+        Next
+        Return ids
+    End Function
+
     Private Sub RefreshItems()
         Dim dt As DataTable
         Try
             FillMemberFilter(ddlItemsMember, "All", "*")
             dt = OrdersDB.GetDataTable(
-                "SELECT oi.Item_Name, omi.Member_ID, omi.Quantity, oi.Unit_Price " &
+                "SELECT oi.Item_Name, oi.Order_ID, omi.Member_ID, omi.Quantity, oi.Unit_Price " &
                 "FROM Order_Member_Items AS omi INNER JOIN Order_Items AS oi ON omi.OrderItem_ID = oi.OrderItem_ID")
         Catch ex As Exception
             lblItemsMsg.Text = Server.HtmlEncode("Could not read the items: " & ex.Message)
@@ -3903,9 +3940,11 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 keys.Add(a.Id)
             Next
         End If
+        Dim cancelled As HashSet(Of String) = CancelledOrderIds()
         Dim qtyByItem As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
         Dim amountByItem As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
         For Each dr As DataRow In dt.Rows
+            If cancelled.Contains(ColText(dr, "Order_ID").Trim()) Then Continue For   ' a cancelled order bought nothing
             If memberKey <> "*" AndAlso Not keys.Contains(dr("Member_ID").ToString()) Then Continue For
             Dim itemName As String = ColText(dr, "Item_Name").Trim()
             If itemName = "" OrElse IsSettlementItem(itemName) Then Continue For
@@ -4941,7 +4980,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
         FillTransferFunds(ddlXferToFund, "", "")
         FillTransferPeople(ddlXferViaPerson, "")
         FillTransferFunds(ddlXferViaFund, "", "")
-        chkXferOwes.Checked = True
+        rblXferMode.SelectedValue = "debt"
+        chkXferOutside.Checked = False
         txtXferAmount.Text = ""
         txtXferDate.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         txtXferTime.Text = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)
@@ -5000,8 +5040,39 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 Dim m As Member = LedgerMembers().FirstOrDefault(Function(x) SameName(x.Id, id))
                 Return If(m IsNot Nothing AndAlso IsAccountMember(m), OwnerOf(id), id)
             End Function
-        ' the receiver owes the sender only between two people, and only when ticked
-        Dim owes As Boolean = chkXferOwes.Checked AndAlso Not SameName(ownerOfAcc(fa.MemberId), ownerOfAcc(ta.MemberId))
+        ' Type:  debt = a loan the receiver only owes (no cash counted for him: his balance goes minus)
+        '        loan = a loan the receiver holds as cash and owes (cash in, debt out: his balance stays)
+        '        gift = nobody owes anybody.   Between two accounts of the same person nobody owes anybody.
+        Dim mode As String = If(rblXferMode.SelectedValue, "debt")
+        ' The sender pays from his own account (gift / pay back) or his account pays for the receiver (loans):
+        ' an account that does not hold the money would go minus, so the money must have come from outside.
+        If Not chkXferOutside.Checked AndAlso fa.Kind = AccountKind.Fund Then
+            ' the account's cash as the dashboard shows it: its opening balance (Set Balance) + what moved since
+            Dim held As Decimal = CashOf(FiguresOf(SummariesById(), fa.MemberId))
+            If held < amount - 0.0005D Then
+                fail(fa.Name & " of " & LedgerName(ownerOfAcc(fa.MemberId)) & " holds only " & Money(held) & ", less than " & Money(amount) &
+                     ". Tick ""The sender's money came from outside"" (or pick the account the money really left).")
+                Return
+            End If
+        End If
+        '        payback = the sender returns what he owes the receiver (rows like a gift, then the debt is cleared)
+        Dim payback As Boolean = (mode = "payback")
+        Dim owes As Boolean = mode <> "gift" AndAlso Not payback AndAlso Not SameName(ownerOfAcc(fa.MemberId), ownerOfAcc(ta.MemberId))
+        If payback Then
+            Dim owed As Decimal = AmountOwed(fa.MemberId, ta.MemberId)
+            If owed <= 0D OrElse amount > owed + 0.0005D Then
+                ' say what the sender's accounts do owe the receiver's accounts, to help pick the right pair
+                Dim fromOwner As String = ownerOfAcc(fa.MemberId), toOwner As String = ownerOfAcc(ta.MemberId)
+                Dim debts As List(Of String) = LQ().PairwiseDebts().
+                    Where(Function(c) c.Amount > 0D AndAlso SameName(ownerOfAcc(c.ToId), fromOwner) AndAlso SameName(ownerOfAcc(c.FromId), toOwner)).
+                    Select(Function(c) LedgerName(c.ToId) & " owes " & LedgerName(c.FromId) & " " & Money(c.Amount)).ToList()
+                fail(LedgerName(fa.MemberId) & " owes " & LedgerName(ta.MemberId) & " " &
+                     If(owed <= 0D, "nothing", "only " & Money(owed)) & "." &
+                     If(debts.Count = 0, "", " What is owed: " & String.Join("; ", debts) & " (pick those accounts)."))
+                Return
+            End If
+        End If
+        Dim receiverGetsCash As Boolean = Not owes OrElse mode = "loan"
         Dim note As String = txtXferNote.Text.Trim()
 
         ' A new order, filled in: Calculate and Process save it like any other order
@@ -5026,8 +5097,11 @@ Partial Class ExpensesAndDebtsWShopOneGo
             viaLine.Credit += amount
             viaLine.Withdraw += amount
         End If
-        ' To: the money comes in (Credit)
-        toLine.Credit += amount
+        ' From: money brought from outside comes in first (Credit), so his account does not go minus
+        If chkXferOutside.Checked Then fromLine.Credit += amount
+        If payback Then st.Paybacks.Add(fa.MemberId & PaySep & ta.MemberId & PaySep & amount.ToString("0.000", CultureInfo.InvariantCulture))
+        ' To: the money comes in (Credit), unless it is a loan he only owes
+        If receiverGetsCash Then toLine.Credit += amount
         If owes Then
             ' ... and the sender pays it (Withdraw on To's row, paid from the sender's account): To owes From
             toLine.Withdraw += amount
@@ -5040,8 +5114,331 @@ Partial Class ExpensesAndDebtsWShopOneGo
         mvOrder.ActiveViewIndex = 0
         ShowMsg("Transfer filled in: " & Money(amount) & " from " & fromLine.Name &
                 If(viaLine Is Nothing, "", " via " & viaLine.Name) & " to " & toLine.Name &
-                If(owes, " (" & LedgerName(ownerOfAcc(ta.MemberId)) & " owes " & LedgerName(ownerOfAcc(fa.MemberId)) & ")", " (no debt)") &
+                If(owes, " (" & LedgerName(ownerOfAcc(ta.MemberId)) & " owes " & LedgerName(ownerOfAcc(fa.MemberId)) &
+                   If(receiverGetsCash, ", and holds it as cash", ": his balance goes minus") & ")",
+                   If(payback, " (paying back: the debt goes down by " & Money(amount) & ")", " (no debt)")) &
                 ". Click Calculate, check the Preview, then Process.", False)
+    End Sub
+
+    ' ====================================================================
+    '  PAY BACK (Transfer form, Type = Pay back): the sender returns what he owes the receiver.
+    '  The order rows are filled like a gift (sender Withdraw, receiver Credit); then these lines turn the
+    '  sender's expense into "debt paid" and the receiver's deposit into "debt collected":
+    '    sender   Payable(receiver) +x, Expense -x        receiver Receivable(sender) -x, Deposit +x
+    '  Kept in OrderState.Paybacks as "senderAccountId|receiverAccountId|amount" (added at Preview and Process).
+    ' ====================================================================
+
+    ''' <summary>How much one account owes another (receivables of the creditor towards the debtor).</summary>
+    Private Function AmountOwed(debtorId As String, creditorId As String) As Decimal
+        Return LQ().PairwiseDebts().Where(Function(c) SameName(c.FromId, creditorId) AndAlso SameName(c.ToId, debtorId)).Sum(Function(c) c.Amount)
+    End Function
+
+    Private Sub AddPaybacks(j As Journal)
+        If State.Paybacks.Count = 0 Then Return
+        ' saved accounts + the ones this journal creates, so nothing is created twice
+        Dim accounts As List(Of Account) = Ledger.Store.GetAccounts()
+        For Each e As Entry In j.Entries
+            If e.PendingAccount IsNot Nothing AndAlso Not accounts.Contains(e.PendingAccount) Then accounts.Add(e.PendingAccount)
+        Next
+        Dim b As New JournalBuilder(accounts, j)
+        For Each pb As String In State.Paybacks
+            Dim p As String() = pb.Split(PaySep(0))
+            If p.Length < 3 Then Continue For
+            Dim debtor As String = p(0), creditor As String = p(1)
+            Dim amount As Decimal = Decimal.Parse(p(2), CultureInfo.InvariantCulture)
+            Dim owed As Decimal = AmountOwed(debtor, creditor)
+            If amount > owed + 0.0005D Then
+                Throw New LedgerException(LedgerName(debtor) & " owes " & LedgerName(creditor) & " only " & Money(Math.Max(owed, 0D)) &
+                                          ": " & Money(amount) & " cannot be paid back.")
+            End If
+            b.AddTo(debtor, AccountKind.Payable, "Payable", creditor, amount, "Paid back")
+            b.AddTo(debtor, AccountKind.Expense, AccountNames.Expense, "", -amount, "Paid back")
+            b.AddTo(creditor, AccountKind.Receivable, "Receivable", debtor, -amount, "Paid back")
+            b.AddTo(creditor, AccountKind.Income, AccountNames.Deposit, "", amount, "Paid back")
+        Next
+    End Sub
+
+    Private Function PreviewOrderWithPaybacks(doc As OrderDocument) As PostingPreview
+        If State.Paybacks.Count = 0 Then Return Ledger.PreviewOrder(doc)
+        Dim j As Journal = Ledger.BuildOrder(doc)
+        AddPaybacks(j)
+        Dim p As PostingPreview = Ledger.Preview(j)
+        p.Charges = OrderPosting.Charges(doc)
+        p.ExternalTotal = OrderPosting.ExternalTotal(p.Charges)
+        Return p
+    End Function
+
+    Private Function PostOrderWithPaybacks(doc As OrderDocument) As Journal
+        If State.Paybacks.Count = 0 Then Return Ledger.PostOrder(doc)
+        Dim j As Journal = Ledger.BuildOrder(doc)
+        AddPaybacks(j)
+        Return Ledger.Post(j, doc)
+    End Function
+
+    ' ====================================================================
+    '  ORDER SOURCES AND THEIR ITEMS (Order tab)
+    '  [...] next to Order Source: a list of the sources already used (searchable), or a new one.
+    '  [Add Items]: the items bought from the order's source before (last price), searchable, tick to add them
+    '  to the grid; a new item can be added there too (it is remembered for that source).
+    '  Two small tables keep what has not been used in a saved order yet (made automatically the first time):
+    '    Order_Sources (Source_Name)      Source_Items (Source_Name, Item_Name, Unit_Price)
+    '  The saved orders themselves (Orders / Order_Items) are read too, so the lists start full.
+    ' ====================================================================
+
+    Private catalogTablesChecked As Boolean
+
+    Private Sub EnsureCatalogTables()
+        If catalogTablesChecked Then Return
+        catalogTablesChecked = True
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Dim exists As Func(Of String, Boolean) =
+                Function(name)
+                    Dim t As DataTable = cn.GetOleDbSchemaTable(System.Data.OleDb.OleDbSchemaGuid.Tables, New Object() {Nothing, Nothing, name, "TABLE"})
+                    Return t IsNot Nothing AndAlso t.Rows.Count > 0
+                End Function
+            If Not exists("Order_Sources") Then
+                Using cmd As New System.Data.OleDb.OleDbCommand("CREATE TABLE Order_Sources (Source_Name TEXT(100))", cn)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End If
+            If Not exists("Source_Items") Then
+                Using cmd As New System.Data.OleDb.OleDbCommand("CREATE TABLE Source_Items (Source_Name TEXT(100), Item_Name TEXT(100), Unit_Price CURRENCY)", cn)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End If
+        End Using
+    End Sub
+
+    ''' <summary>Every source: the saved orders' and the ones added in the dialog, A-Z.</summary>
+    Private Function KnownSources() As List(Of String)
+        EnsureCatalogTables()
+        Dim names As New List(Of String)
+        For Each sql As String In {"SELECT DISTINCT Order_Source FROM Orders", "SELECT Source_Name FROM Order_Sources"}
+            For Each r As DataRow In OrdersDB.GetDataTable(sql).Rows
+                Dim n As String = CleanName(Convert.ToString(r(0)))
+                If n <> "" AndAlso Not names.Contains(n, StringComparer.OrdinalIgnoreCase) Then names.Add(n)
+            Next
+        Next
+        names.Sort(StringComparer.OrdinalIgnoreCase)
+        Return names
+    End Function
+
+    ''' <summary>The items of a source (all sources when source = ""), each once, with its latest price.</summary>
+    Private Function KnownItems(source As String) As List(Of ItemCol)
+        EnsureCatalogTables()
+        Dim found As New Dictionary(Of String, ItemCol)(StringComparer.OrdinalIgnoreCase)
+        ' saved orders, oldest first: a later order's price wins
+        Dim dt As DataTable = Nothing
+        Try
+            dt = OrdersDB.GetDataTable(
+                "SELECT oi.*, o.Order_Source AS Src_Name FROM Order_Items AS oi " &
+                "INNER JOIN Orders AS o ON oi.Order_ID = o.Order_ID ORDER BY Val(o.Order_ID & '')")
+        Catch
+            dt = Nothing   ' the history could not be read: the saved list below is still shown
+        End Try
+        If dt Is Nothing Then dt = New DataTable()
+        For Each r As DataRow In dt.Rows
+            Dim isProfits As Boolean
+            Dim pv As Object = If(dt.Columns.Contains("Is_Profits"), r("Is_Profits"), DBNull.Value)
+            If Not IsDBNull(pv) Then isProfits = (pv.ToString() = "-1" OrElse pv.ToString() = "1" OrElse String.Equals(pv.ToString(), "True", StringComparison.OrdinalIgnoreCase))
+            If isProfits Then Continue For
+            If source <> "" AndAlso Not SameName(CleanName(ColText(r, "Src_Name")), source) Then Continue For
+            Dim n As String = CleanName(ColText(r, "Item_Name"))
+            If n = "" Then Continue For
+            found(n) = New ItemCol With {.Title = n, .Price = Math.Round(DbDecimal(r("Unit_Price")), 3)}
+        Next
+        ' added in the dialog (newest price for that source)
+        For Each r As DataRow In OrdersDB.GetDataTable("SELECT Source_Name, Item_Name, Unit_Price FROM Source_Items").Rows
+            If source <> "" AndAlso Not SameName(CleanName(ColText(r, "Source_Name")), source) Then Continue For
+            Dim n As String = CleanName(ColText(r, "Item_Name"))
+            If n = "" Then Continue For
+            found(n) = New ItemCol With {.Title = n, .Price = Math.Round(DbDecimal(r("Unit_Price")), 3)}
+        Next
+        Return found.Values.OrderBy(Function(x) x.Title, StringComparer.OrdinalIgnoreCase).ToList()
+    End Function
+
+    Private Sub RememberSource(source As String)
+        source = CleanName(source)
+        If source = "" Then Return
+        EnsureCatalogTables()
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Using cmd As New System.Data.OleDb.OleDbCommand("SELECT COUNT(*) FROM Order_Sources WHERE Source_Name = ?", cn)
+                cmd.Parameters.AddWithValue("@s", source)
+                If Convert.ToInt32(cmd.ExecuteScalar()) > 0 Then Return
+            End Using
+            Using cmd As New System.Data.OleDb.OleDbCommand("INSERT INTO Order_Sources (Source_Name) VALUES (?)", cn)
+                cmd.Parameters.AddWithValue("@s", source)
+                cmd.ExecuteNonQuery()
+            End Using
+        End Using
+    End Sub
+
+    Private Sub RememberItem(source As String, item As String, price As Decimal)
+        source = CleanName(source) : item = CleanName(item)
+        If source = "" OrElse item = "" Then Return
+        EnsureCatalogTables()
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Dim changed As Integer
+            Using cmd As New System.Data.OleDb.OleDbCommand("UPDATE Source_Items SET Unit_Price = ? WHERE Source_Name = ? AND Item_Name = ?", cn)
+                cmd.Parameters.Add("@p", System.Data.OleDb.OleDbType.Currency).Value = price
+                cmd.Parameters.AddWithValue("@s", source)
+                cmd.Parameters.AddWithValue("@i", item)
+                changed = cmd.ExecuteNonQuery()
+            End Using
+            If changed > 0 Then Return
+            Using cmd As New System.Data.OleDb.OleDbCommand("INSERT INTO Source_Items (Source_Name, Item_Name, Unit_Price) VALUES (?, ?, ?)", cn)
+                cmd.Parameters.AddWithValue("@s", source)
+                cmd.Parameters.AddWithValue("@i", item)
+                cmd.Parameters.Add("@p", System.Data.OleDb.OleDbType.Currency).Value = price
+                cmd.ExecuteNonQuery()
+            End Using
+        End Using
+    End Sub
+
+    ''' <summary>After Process: the source and its items (with their prices) are remembered for next time.</summary>
+    Private Sub RememberOrderCatalog(st As OrderState)
+        Try
+            RememberSource(st.Source)
+            For Each it As ItemCol In st.Items.Where(Function(x) Not x.IsProfits)
+                RememberItem(st.Source, it.Title, it.Price)
+            Next
+        Catch
+            ' the order is saved; the lists will still find it in the saved orders
+        End Try
+    End Sub
+
+    ' ---------- Order Source dialog ----------
+
+    Protected Sub btnPickSource_Click(sender As Object, e As EventArgs) Handles btnPickSource.Click
+        If Not IsAdmin OrElse IsViewing Then Return
+        Try
+            lstSources.Items.Clear()
+            For Each n As String In KnownSources()
+                lstSources.Items.Add(New ListItem(n, n))
+            Next
+            Dim cur As ListItem = lstSources.Items.FindByValue(State.Source)
+            If cur IsNot Nothing Then cur.Selected = True
+        Catch ex As Exception
+            ShowMsg("The sources could not be read: " & ex.Message, True)
+            Return
+        End Try
+        txtSourceNew.Text = ""
+        lblSourceErr.Visible = False
+        pnlSource.Visible = True
+    End Sub
+
+    Protected Sub btnSourceCancel_Click(sender As Object, e As EventArgs) Handles btnSourceCancel.Click
+        pnlSource.Visible = False
+    End Sub
+
+    Protected Sub btnSourceOk_Click(sender As Object, e As EventArgs) Handles btnSourceOk.Click
+        If Not IsAdmin Then Return
+        Dim typed As String = CleanName(txtSourceNew.Text)
+        Dim picked As String = If(typed <> "", typed, CleanName(If(lstSources.SelectedValue, "")))
+        If picked = "" Then
+            lblSourceErr.Text = "Pick a source from the list, or type a new one."
+            lblSourceErr.Visible = True
+            pnlSource.Visible = True
+            Return
+        End If
+        If typed <> "" Then
+            Try
+                RememberSource(typed)
+            Catch ex As Exception
+                ShowMsg("The new source was used but not saved in the list: " & ex.Message, True)
+            End Try
+        End If
+        State.Source = picked
+        txtOrderSource.Text = picked
+        MarkPreviewOutdated()
+        pnlSource.Visible = False
+    End Sub
+
+    ' ---------- Items of the source dialog ----------
+
+    Private Sub BindPickItems()
+        Dim source As String = If(chkItemsAllSources.Checked, "", CleanName(State.Source))
+        lblPickItemsFor.Text = Server.HtmlEncode(If(source = "", "all sources", source))
+        cblPickItems.Items.Clear()
+        Dim onGrid As New HashSet(Of String)(State.Items.Select(Function(x) x.Title), StringComparer.OrdinalIgnoreCase)
+        For Each it As ItemCol In KnownItems(source)
+            Dim li As New ListItem(Server.HtmlEncode(it.Title) & "  <span class=""pi-price"">" & Money(it.Price) & "</span>" &
+                                   If(onGrid.Contains(it.Title), "  <span class=""pi-on"">on the grid</span>", ""),
+                                   it.Title & PaySep & it.Price.ToString("0.000", CultureInfo.InvariantCulture))
+            li.Enabled = Not onGrid.Contains(it.Title)
+            cblPickItems.Items.Add(li)
+        Next
+        litPickItemsNone.Text = If(cblPickItems.Items.Count = 0,
+                                   "<div class=""tab-note"">No items " & If(source = "", "yet", "for this source yet") & ": add a new one below" &
+                                   If(source = "", "", ", or tick All sources") & ".</div>", "")
+    End Sub
+
+    Protected Sub btnPickItems_Click(sender As Object, e As EventArgs) Handles btnPickItems.Click
+        If Not IsAdmin OrElse IsViewing Then Return
+        chkItemsAllSources.Checked = (CleanName(State.Source) = "")
+        Try
+            BindPickItems()
+        Catch ex As Exception
+            ShowMsg("The items could not be read: " & ex.Message, True)
+            Return
+        End Try
+        txtPickNewTitle.Text = ""
+        txtPickNewPrice.Text = Money(0D)
+        lblPickItemsErr.Visible = False
+        pnlPickItems.Visible = True
+    End Sub
+
+    Protected Sub chkItemsAllSources_CheckedChanged(sender As Object, e As EventArgs) Handles chkItemsAllSources.CheckedChanged
+        BindPickItems()
+        pnlPickItems.Visible = True
+    End Sub
+
+    Protected Sub btnPickItemsCancel_Click(sender As Object, e As EventArgs) Handles btnPickItemsCancel.Click
+        pnlPickItems.Visible = False
+    End Sub
+
+    ''' <summary>Adds an item column unless one with that title is already on the grid.</summary>
+    Private Function AddItemIfMissing(title As String, price As Decimal) As Boolean
+        If State.Items.Any(Function(x) SameName(x.Title, title)) Then Return False
+        AddItemColumn(title, price)
+        Return True
+    End Function
+
+    Protected Sub btnPickNewAdd_Click(sender As Object, e As EventArgs) Handles btnPickNewAdd.Click
+        If Not IsAdmin OrElse IsViewing Then Return
+        pnlPickItems.Visible = True
+        Dim title As String = CleanName(txtPickNewTitle.Text)
+        If title = "" Then
+            lblPickItemsErr.Text = "Type the new item's title."
+            lblPickItemsErr.Visible = True
+            Return
+        End If
+        Dim price As Decimal = Math.Round(ParseNumber(txtPickNewPrice.Text), 3)
+        Try
+            If CleanName(State.Source) <> "" Then RememberItem(State.Source, title, price)
+        Catch ex As Exception
+            lblPickItemsErr.Text = Server.HtmlEncode("The item was added to the grid but not saved for the source: " & ex.Message)
+            lblPickItemsErr.Visible = True
+        End Try
+        If AddItemIfMissing(title, price) Then MarkPreviewOutdated()
+        txtPickNewTitle.Text = ""
+        txtPickNewPrice.Text = Money(0D)
+        BindPickItems()
+    End Sub
+
+    Protected Sub btnPickItemsOk_Click(sender As Object, e As EventArgs) Handles btnPickItemsOk.Click
+        If Not IsAdmin OrElse IsViewing Then Return
+        Dim added As Integer = 0
+        For Each li As ListItem In cblPickItems.Items
+            If Not li.Selected Then Continue For
+            Dim cut As Integer = li.Value.LastIndexOf(PaySep)
+            If cut <= 0 Then Continue For
+            If AddItemIfMissing(li.Value.Substring(0, cut), Math.Round(ParseNumber(li.Value.Substring(cut + 1)), 3)) Then added += 1
+        Next
+        If added > 0 Then MarkPreviewOutdated()
+        pnlPickItems.Visible = False
+        mvOrder.ActiveViewIndex = 0
+        If added > 0 Then ShowMsg(added & " item(s) added to the order.", False)
     End Sub
 
     ' ====================================================================

@@ -705,6 +705,21 @@ a.file-tile { text-decoration: none; cursor: pointer; }
 .pv-grid tr.auto td { color: #6b7280; }
 .pv-ddl { min-width: 140px; padding: 3px 4px; font: inherit; }
 .pv-tools { margin: 0 0 8px; }
+.xfer-mode label { margin-left: 4px; }
+.xfer-mode input { margin-left: 0; }
+.paste-dt { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 8px; padding: 0; vertical-align: middle;
+            border: 1px solid #93b4d8; border-radius: 5px; background: #fff; color: #1e4f8a; cursor: pointer; }
+.paste-dt:hover { background: #1e4f8a; color: #fff; }
+.paste-dt-box { display: none; margin-left: 8px; width: 120px; font-size: 12px; padding: 2px 6px; border: 1px solid #93b4d8; border-radius: 4px; }
+.src-pick { display: flex; gap: 4px; align-items: center; }
+.src-btn { padding: 5px 10px; }
+.src-list { width: 100%; min-width: 360px; font: inherit; font-size: 14px; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 4px; }
+.pi-box { max-height: 320px; overflow: auto; border: 1.5px solid #e2e8f0; border-radius: 8px; margin-top: 6px; }
+ul.pi-list { list-style: none; margin: 0; padding: 4px 8px; }
+ul.pi-list li { padding: 3px 0; border-bottom: 1px solid #f1f5f9; }
+ul.pi-list li label { margin-left: 6px; }
+.pi-price { color: #475569; margin-left: 8px; }
+.pi-on { color: #15803d; font-size: 12px; margin-left: 8px; }
 .pv-wrap.hide-x .pvx { display: none; }
 .order-grid a.it-edit { color: inherit; text-decoration: none; display: block; cursor: pointer; }
 .order-grid a.it-edit:hover { text-decoration: underline; }
@@ -724,7 +739,7 @@ a.file-tile { text-decoration: none; cursor: pointer; }
 .split-sum .bad { color: #b91c1c; font-weight: 700; }
 .split-sum .good { color: #15803d; font-weight: 700; }
 
-.status-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; margin: 10px 0; border-radius: 6px; font: 700 15px 'Segoe UI', Arial, sans-serif; }
+.status-bar { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 8px 12px; margin: 10px 0; border-radius: 6px; font: 700 15px 'Segoe UI', Arial, sans-serif; }
 .status-ok { background: #dcf5dc; color: #065f46; }
 .status-bad { background: #fadede; color: #991b1b; }
 .status-warn { background: #fff5c8; color: #92400e; }
@@ -1082,6 +1097,71 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
         }
         if (window.addEventListener) { window.addEventListener('load', edAccTypeNote); }
 
+        // Order Source / Add Items dialogs: filter a list as you type
+        // Order tab: paste a date and a time copied from Excel ("20/11/2026<tab>13:20") into Order Date / Order No.
+        function edApplyDateTime(text) {
+            var s = (text || '').replace(/\u00a0/g, ' ').trim();
+            var d = null, t = null, m;
+            if ((m = s.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) { d = [m[1], m[2], m[3]]; }                       // 2026-11-20
+            else if ((m = s.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/))) {                                            // 20/11/2026 (day first)
+                var y = m[3].length === 2 ? '20' + m[3] : m[3];
+                d = [y, m[2], m[1]];
+            }
+            if ((m = s.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/))) {
+                var h = parseInt(m[1], 10), ap = (m[3] || '').toUpperCase();
+                if (ap === 'PM' && h < 12) { h += 12; }
+                if (ap === 'AM' && h === 12) { h = 0; }
+                t = (h < 10 ? '0' : '') + h + ':' + m[2];
+            }
+            var pad = function (x) { x = String(parseInt(x, 10)); return x.length < 2 ? '0' + x : x; };
+            if (d && (parseInt(d[1], 10) < 1 || parseInt(d[1], 10) > 12 || parseInt(d[2], 10) < 1 || parseInt(d[2], 10) > 31)) { d = null; }
+            if (!d && !t) { alert('No date or time found in: ' + s); return; }
+            var dateBox = document.getElementById('<%= txtOrderDate.ClientID %>');
+            var timeBox = document.getElementById('<%= txtOrderNo.ClientID %>');
+            if (d && dateBox && !dateBox.readOnly) { dateBox.value = d[0] + '-' + pad(d[1]) + '-' + pad(d[2]); }
+            if (t && timeBox && !timeBox.readOnly) { timeBox.value = t; }
+        }
+        function edPasteDateTime() {
+            if (navigator.clipboard && navigator.clipboard.readText && window.isSecureContext) {
+                navigator.clipboard.readText().then(edApplyDateTime, edAskPasteDateTime);
+            } else {
+                edAskPasteDateTime();
+            }
+        }
+        // the browser may not let the page read the clipboard (http, or permission refused): paste into a small box instead
+        function edAskPasteDateTime() {
+            var box = document.getElementById('pasteDtBox');
+            if (!box) { return; }
+            box.value = '';
+            box.style.display = 'inline-block';
+            box.focus();
+        }
+        function edPasteDateTimeBox(e) {
+            var text = (e.clipboardData || window.clipboardData).getData('text');
+            e.preventDefault();
+            edApplyDateTime(text);
+            e.target.style.display = 'none';
+        }
+
+        function edFilterList(boxId, listId) {
+            var q = ((document.getElementById(boxId) || {}).value || '').toLowerCase();
+            var list = document.getElementById(listId);
+            if (!list) { return; }
+            for (var i = 0; i < list.options.length; i++) {
+                var o = list.options[i];
+                o.style.display = !q || o.text.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+            }
+        }
+        function edFilterChecks(boxId, listId) {
+            var q = ((document.getElementById(boxId) || {}).value || '').toLowerCase();
+            var list = document.getElementById(listId);
+            if (!list) { return; }
+            var items = list.querySelectorAll('li');
+            for (var i = 0; i < items.length; i++) {
+                items[i].style.display = !q || items[i].textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+            }
+        }
+
         function edNum(v) { var n = parseFloat(String(v || '').replace(',', '.')); return isNaN(n) ? 0 : n; }
 
         // A person's header row: the totals of their account rows (Credit, Withdraw, each item)
@@ -1375,13 +1455,13 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                     <table class="head-grid">
                                                                         <tr>
                                                                             <td class="head-lbl">Order Source</td>
-                                                                            <td><asp:TextBox ID="txtOrderSource" runat="server" CssClass="txt-input" /></td>
+                                                                            <td><div class="src-pick"><asp:TextBox ID="txtOrderSource" runat="server" CssClass="txt-input" /><asp:Button ID="btnPickSource" runat="server" Text="&#8230;" CssClass="btn-op src-btn" CausesValidation="false" ToolTip="Pick a saved source or add a new one" /></div></td>
                                                                             <td style="width:30px"></td>
                                                                             <td class="head-lbl">Delivery Charge</td>
                                                                             <td><asp:TextBox ID="txtDelivery" runat="server" CssClass="txt-input num" TextMode="Number" step="0.001" min="0" /></td>
                                                                         </tr>
                                                                         <tr>
-                                                                            <td class="head-lbl">Order Date</td>
+                                                                            <td class="head-lbl"><button type="button" class="paste-dt" onclick="edPasteDateTime();" title="Paste date and time copied from Excel (e.g. 20/11/2026 &#9; 13:20)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M16 3h-2.2a2 2 0 0 0-3.6 0H8a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-4-.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM16 20H8V5h1.5v2h5V5H16v15zm-6.5-9h5v1.5h-5V11zm0 3h5v1.5h-5V14z"/></svg></button>Order Date<input type="text" id="pasteDtBox" class="paste-dt-box" placeholder="press Ctrl+V" onpaste="edPasteDateTimeBox(event);" onblur="this.style.display='none';" /></td>
                                                                             <td><asp:TextBox ID="txtOrderDate" runat="server" CssClass="txt-input" TextMode="Date" /></td>
                                                                             <td></td>
                                                                             <td class="head-lbl">VAT</td>
@@ -1409,6 +1489,7 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                 <div class="order-btns">
                                                                     <asp:Button ID="btnAddMember" runat="server" Text="Add New Member" CssClass="btn-op" CausesValidation="false" />
                                                                     <asp:Button ID="btnAddItem" runat="server" Text="Add New Item" CssClass="btn-op" CausesValidation="false" />
+                                                                    <asp:Button ID="btnPickItems" runat="server" Text="Add Items" CssClass="btn-op" CausesValidation="false" ToolTip="The items bought from this source before" />
                                                                     <asp:Button ID="btnCalculate" runat="server" Text="Calculate" CssClass="btn-op" CausesValidation="false" />
                                                                     <asp:Button ID="btnTransfer" runat="server" Text="Transfer" CssClass="btn-op" CausesValidation="false" ToolTip="Money from one account to another" />
                                                                     <asp:Button ID="btnNewOrder" runat="server" Text="New Order" CssClass="btn-op" CausesValidation="false"
@@ -1462,8 +1543,8 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                     <asp:View ID="viewPreview" runat="server">
                                                                         <div class="grid-scroll">
                                                                             <asp:Panel ID="pnlStatus" runat="server" CssClass="status-bar" Visible="false">
-                                                                                <asp:Label ID="lblStatus" runat="server" />
                                                                                 <asp:Button ID="btnProcess" runat="server" Text="Process" CssClass="btn-process" CausesValidation="false" />
+                                                                                <asp:Label ID="lblStatus" runat="server" />
                                                                             </asp:Panel>
 
                                                                             <div class="pv-tools"><button type="button" id="btnPvEx" class="btn-op" onclick="edTogglePvEx();">Hide detail columns</button></div>
@@ -1474,7 +1555,6 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                     <th>Member</th><th>exBalance</th><th class="pvx">exCash</th><th class="pvx">exExpense</th><th class="pvx">exReceivable</th><th class="pvx">exPayable</th>
                                                                                     <th>Credit</th><th>Debt</th><th>OrderItems</th><th>Total</th>
                                                                                     <th>Account<br /><asp:DropDownList ID="ddlHeaderAccount" runat="server" CssClass="pv-ddl" AutoPostBack="true" /></th>
-                                                                                    <th>Transaction Type<br /><asp:DropDownList ID="ddlHeaderType" runat="server" CssClass="pv-ddl" AutoPostBack="true" /></th>
                                                                                     <th>Paid From<br /><asp:DropDownList ID="ddlHeaderPaidFrom" runat="server" CssClass="pv-ddl" AutoPostBack="true" /></th>
                                                                                     <th>Next Balance</th><th class="pvx">Cash</th><th class="pvx">Expense</th><th class="pvx">Receivable</th><th class="pvx">Payable</th>
                                                                                 </tr>
@@ -1493,7 +1573,6 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                             <td class="items"><%# HtmlLines(Eval("Lines")) %></td>
                                                                                             <td class="b"><%# M(Eval("Total")) %></td>
                                                                                             <td class="pv-acc"><asp:DropDownList ID="ddlAccount" runat="server" CssClass="pv-ddl" AutoPostBack="true" OnSelectedIndexChanged="PreviewSelection_Changed" /><asp:Literal ID="litSplit" runat="server" /><asp:LinkButton ID="lnkSplit" runat="server" CssClass="pv-split" CommandName="Split" CommandArgument='<%# Eval("LineKey") %>' CausesValidation="false" ToolTip="Split the payment between several accounts">+</asp:LinkButton></td>
-                                                                                            <td><asp:DropDownList ID="ddlType" runat="server" CssClass="pv-ddl" AutoPostBack="true" OnSelectedIndexChanged="PreviewSelection_Changed" /></td>
                                                                                             <td><asp:DropDownList ID="ddlPaidFrom" runat="server" CssClass="pv-ddl" AutoPostBack="true" OnSelectedIndexChanged="PreviewSelection_Changed" /></td>
                                                                                             <td class='b <%# NegCss(Eval("NextBalance")) %>'><%# M(Eval("NextBalance")) %></td>
                                                                                             <td class="b pvx"><%# M(Eval("Cash")) %></td>
@@ -1591,7 +1670,14 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                         <div class="modal-row"><span class="lbl">To:</span>
                                                                             <asp:DropDownList ID="ddlXferToPerson" runat="server" CssClass="ddl-input" AutoPostBack="true" />
                                                                             <asp:DropDownList ID="ddlXferToFund" runat="server" CssClass="ddl-input" /></div>
-                                                                        <div class="modal-row"><span class="lbl"></span><asp:CheckBox ID="chkXferOwes" runat="server" Checked="true" Text="The receiver owes the sender (a loan); untick for a gift / own money" /></div>
+                                                                        <div class="modal-row"><span class="lbl">Type:</span>
+                                                                            <asp:RadioButtonList ID="rblXferMode" runat="server" RepeatLayout="Flow" RepeatDirection="Vertical" CssClass="xfer-mode">
+                                                                                <asp:ListItem Value="debt" Selected="True">Loan &ndash; the receiver only owes it (his balance goes minus)</asp:ListItem>
+                                                                                <asp:ListItem Value="loan">Loan &ndash; the receiver holds it as cash and owes it (his balance stays the same)</asp:ListItem>
+                                                                                <asp:ListItem Value="gift">Gift / own money &ndash; nobody owes anybody</asp:ListItem>
+                                                                                <asp:ListItem Value="payback">Pay back &ndash; the sender returns what he owes the receiver (the debt goes down)</asp:ListItem>
+                                                                            </asp:RadioButtonList></div>
+                                                                        <div class="modal-row"><span class="lbl"></span><asp:CheckBox ID="chkXferOutside" runat="server" Text="The sender's money came from outside (not kept in his account here)" /></div>
                                                                         <div class="modal-row"><span class="lbl">Amount:</span><asp:TextBox ID="txtXferAmount" runat="server" CssClass="txt-input" MaxLength="15" placeholder="0.000" /></div>
                                                                         <div class="modal-row"><span class="lbl">Date:</span><asp:TextBox ID="txtXferDate" runat="server" CssClass="txt-input" TextMode="Date" /></div>
                                                                         <div class="modal-row"><span class="lbl">Time:</span><asp:TextBox ID="txtXferTime" runat="server" CssClass="txt-input" TextMode="Time" /></div>
@@ -1639,6 +1725,41 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                         <div class="modal-btns">
                                                                             <asp:Button ID="btnAddMemberOk" runat="server" Text="OK" CssClass="btn-save" CausesValidation="false" />
                                                                             <asp:Button ID="btnAddMemberCancel" runat="server" Text="Cancel" CssClass="btn-cancel" CausesValidation="false" />
+                                                                        </div>
+                                                                    </div>
+                                                                </asp:Panel>
+
+                                                                <%-- ===== Dialog: Order Source ===== --%>
+                                                                <asp:Panel ID="pnlSource" runat="server" CssClass="modal-back" Visible="false" DefaultButton="btnSourceOk">
+                                                                    <div class="modal-box">
+                                                                        <h3>Order Source</h3>
+                                                                        <div class="modal-row"><span class="lbl">Search:</span><input type="search" id="srcSearch" class="txt-input" placeholder="type to filter the list" oninput="edFilterList('srcSearch','lstSources');" /></div>
+                                                                        <asp:ListBox ID="lstSources" runat="server" ClientIDMode="Static" CssClass="src-list" Rows="12" SelectionMode="Single" ondblclick="document.getElementById('btnSourceOk').click();" />
+                                                                        <div class="modal-row" style="margin-top:10px"><span class="lbl">New source:</span><asp:TextBox ID="txtSourceNew" runat="server" CssClass="txt-input" MaxLength="100" placeholder="not in the list? type it here" /></div>
+                                                                        <asp:Label ID="lblSourceErr" runat="server" CssClass="warn-text" Visible="false" />
+                                                                        <div class="modal-btns">
+                                                                            <asp:Button ID="btnSourceOk" runat="server" ClientIDMode="Static" Text="OK" CssClass="btn-save" CausesValidation="false" />
+                                                                            <asp:Button ID="btnSourceCancel" runat="server" Text="Cancel" CssClass="btn-cancel" CausesValidation="false" />
+                                                                        </div>
+                                                                    </div>
+                                                                </asp:Panel>
+
+                                                                <%-- ===== Dialog: Items of the source ===== --%>
+                                                                <asp:Panel ID="pnlPickItems" runat="server" CssClass="modal-back" Visible="false" DefaultButton="btnPickItemsOk">
+                                                                    <div class="modal-box" style="min-width:460px">
+                                                                        <h3>Items &ndash; <asp:Label ID="lblPickItemsFor" runat="server" /></h3>
+                                                                        <div class="modal-row"><span class="lbl">Search:</span><input type="search" id="itemSearch" class="txt-input" placeholder="type to filter the items" oninput="edFilterChecks('itemSearch','cblPickItems');" /></div>
+                                                                        <asp:CheckBox ID="chkItemsAllSources" runat="server" AutoPostBack="true" Text="All sources" />
+                                                                        <div class="pi-box"><asp:CheckBoxList ID="cblPickItems" runat="server" ClientIDMode="Static" RepeatLayout="UnorderedList" CssClass="pi-list" /></div>
+                                                                        <asp:Literal ID="litPickItemsNone" runat="server" />
+                                                                        <div class="modal-row" style="margin-top:10px"><span class="lbl">New item:</span>
+                                                                            <asp:TextBox ID="txtPickNewTitle" runat="server" CssClass="txt-input" MaxLength="100" placeholder="Title" style="max-width:200px" />
+                                                                            <asp:TextBox ID="txtPickNewPrice" runat="server" CssClass="txt-input" TextMode="Number" step="0.001" style="max-width:110px" onfocus="this.select();" />
+                                                                            <asp:Button ID="btnPickNewAdd" runat="server" Text="Add" CssClass="btn-op" CausesValidation="false" /></div>
+                                                                        <asp:Label ID="lblPickItemsErr" runat="server" CssClass="warn-text" Visible="false" />
+                                                                        <div class="modal-btns">
+                                                                            <asp:Button ID="btnPickItemsOk" runat="server" Text="Add ticked items" CssClass="btn-save" CausesValidation="false" />
+                                                                            <asp:Button ID="btnPickItemsCancel" runat="server" Text="Close" CssClass="btn-cancel" CausesValidation="false" />
                                                                         </div>
                                                                     </div>
                                                                 </asp:Panel>
