@@ -47,6 +47,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Public Property Credit As Decimal
         Public Property Withdraw As Decimal
         Public Property Qty As New List(Of Decimal)        ' one per item column
+        Public Property QtyNotes As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)   ' item title -> "+ Green Chill" / "- Tomato"
         Public Property GroupIds As New List(Of Integer)   ' the member's groups (Order grid filter)
         Public Property InViewedOrder As Boolean = True    ' read-only view: False = not part of that order
         ''' <summary>An account line: the person it belongs to ("" for the shop and its goods lines).</summary>
@@ -72,6 +73,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Public Property Price As Decimal
         Public Property Profit As Decimal                  ' profit per unit (the "Profit" row above Subtotal)
         Public Property IsProfits As Boolean               ' the calculated [Profits] item (price 1.000)
+        Public Property Note As String = ""                ' a comment on the item (Order_Items.Item_Note)
     End Class
 
     ''' <summary>A Preview row: one order line, or (AutoRow) another member the order changes (payer, the shop).</summary>
@@ -1176,7 +1178,12 @@ Partial Class ExpensesAndDebtsWShopOneGo
             Dim inner As Repeater = CType(ri.FindControl("rptQty"), Repeater)
             For Each qi As RepeaterItem In inner.Items
                 If qi.ItemIndex < m.Qty.Count Then
-                    m.Qty(qi.ItemIndex) = ParseNumber(CType(qi.FindControl("txtQty"), TextBox).Text)
+                    ' "1 + Green Chill": the number is the quantity, "+ ..." / "- ..." the member's change to the item
+                    Dim cell As Tuple(Of Decimal, String) = SplitQtyCell(CType(qi.FindControl("txtQty"), TextBox).Text)
+                    m.Qty(qi.ItemIndex) = cell.Item1
+                    If qi.ItemIndex < st.Items.Count AndAlso Not st.Items(qi.ItemIndex).IsProfits Then
+                        SetQtyNote(m, st.Items(qi.ItemIndex).Title, If(cell.Item1 = 0D, "", cell.Item2))
+                    End If
                 End If
             Next
         Next
@@ -1304,7 +1311,9 @@ Partial Class ExpensesAndDebtsWShopOneGo
         lnkSubOrder.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 0, " active", "")
         lnkSubPreview.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 1, " active", "")
         lnkSubAttach.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 2, " active", "")
+        lnkSubOutline.CssClass = "subtab" & If(mvOrder.ActiveViewIndex = 3, " active", "")
         BindAttachments()
+        BindOutline()
     End Sub
 
     ''' <summary>
@@ -1364,10 +1373,14 @@ Partial Class ExpensesAndDebtsWShopOneGo
         For Each it As ItemCol In st.Items
             If IsAdmin AndAlso Not IsViewing Then
                 ' click the title: edit (or delete) the item
-                sb.AppendFormat("<td class=""it""><a class=""it-edit"" href=""javascript:__doPostBack('editItem','{1}')"" title=""Edit or delete this item"">{0}</a></td>",
-                                Server.HtmlEncode(it.Title), st.Items.IndexOf(it))
+                sb.AppendFormat("<td class=""it""><a class=""it-edit"" href=""javascript:__doPostBack('editItem','{1}')"" title=""{2}"">{0}{3}</a></td>",
+                                Server.HtmlEncode(it.Title), st.Items.IndexOf(it),
+                                Server.HtmlEncode(If(String.IsNullOrWhiteSpace(it.Note), "", "Note: " & it.Note.Trim() & vbLf & vbLf) & "Click to edit or delete this item"),
+                                If(String.IsNullOrWhiteSpace(it.Note), "", " <span class=""it-note"">&#9998;</span>"))
             Else
-                sb.AppendFormat("<td class=""it"">{0}</td>", Server.HtmlEncode(it.Title))
+                sb.AppendFormat("<td class=""it""{1}>{0}{2}</td>", Server.HtmlEncode(it.Title),
+                                If(String.IsNullOrWhiteSpace(it.Note), "", " title=""" & Server.HtmlEncode("Note: " & it.Note.Trim()) & """"),
+                                If(String.IsNullOrWhiteSpace(it.Note), "", " <span class=""it-note"">&#9998;</span>"))
             End If
         Next
         sb.Append("</tr>")
@@ -1549,6 +1562,11 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 End While
                 target.Qty(c) += old.Qty(c)
             Next
+            If old.QtyNotes IsNot Nothing Then
+                For Each kv As KeyValuePair(Of String, String) In old.QtyNotes
+                    If QtyNoteOf(target, kv.Key) = "" Then SetQtyNote(target, kv.Key, kv.Value)
+                Next
+            End If
         Next
         st.Members = fresh
         If st.PreviewBuilt Then MarkPreviewOutdated()
@@ -1667,7 +1685,9 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 If ie.Item.ItemType <> ListItemType.Item AndAlso ie.Item.ItemType <> ListItemType.AlternatingItem Then Exit Sub
                 Dim t As TextBox = CType(ie.Item.FindControl("txtQty"), TextBox)
                 Dim q As Decimal = CDec(ie.Item.DataItem)
-                t.Text = If(q = 0D, "", Qty(q))
+                Dim cellNote As String = If(ie.Item.ItemIndex < State.Items.Count, QtyNoteOf(m, State.Items(ie.Item.ItemIndex).Title), "")
+                t.Text = If(q = 0D, "", Qty(q) & If(cellNote = "", "", " " & cellNote))
+                If cellNote <> "" Then t.ToolTip = Qty(q) & " " & cellNote
                 t.Attributes("data-col") = ie.Item.ItemIndex.ToString()
                 t.Attributes("data-calc") = ""
                 t.ReadOnly = viewing
@@ -2298,6 +2318,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         lblItemDlgTitle.Text = "Edit Item"
         txtNewItemTitle.Text = it.Title
         txtNewItemPrice.Text = Money(it.Price)
+        txtNewItemNote.Text = it.Note
         txtNewItemTitle.Enabled = Not it.IsProfits    ' the Profits column: only Delete
         txtNewItemPrice.Enabled = Not it.IsProfits
         btnAddItemDelete.Visible = True
@@ -2331,6 +2352,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         btnAddItemDelete.Visible = False
         txtNewItemTitle.Text = ""
         txtNewItemPrice.Text = Money(0D)
+        txtNewItemNote.Text = ""
         pnlAddItem.Visible = True
         txtNewItemTitle.Focus()
     End Sub
@@ -2356,8 +2378,10 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 State.Items(c).Title = title
                 State.Items(c).Price = Math.Round(ParseNumber(txtNewItemPrice.Text), 3)
             End If
+            State.Items(c).Note = txtNewItemNote.Text.Trim()
         Else
             AddItemColumn(title, Math.Round(ParseNumber(txtNewItemPrice.Text), 3))
+            State.Items(State.Items.Count - 1).Note = txtNewItemNote.Text.Trim()
         End If
         MarkPreviewOutdated()
         pnlAddItem.Visible = False
@@ -3279,7 +3303,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
             For c As Integer = 0 To st.Items.Count - 1
                 Dim q As Decimal = If(c < m.Qty.Count, m.Qty(c), 0D)
                 If q = 0D Then Continue For
-                lines.Add(Qty(q) & " x " & st.Items(c).Title & " (" & Qty(q) & " x " & Money(st.Items(c).Price) & ")")
+                Dim change As String = QtyNoteOf(m, st.Items(c).Title)
+                lines.Add(Qty(q) & " x " & st.Items(c).Title & If(change = "", "", " " & change) & " (" & Qty(q) & " x " & Money(st.Items(c).Price) & ")")
             Next
             If lines.Count = 0 AndAlso m.Credit = 0D AndAlso m.Withdraw = 0D Then Continue For
             If m.Withdraw <> 0D Then lines.Add("-Withdraw " & Money(m.Withdraw))
@@ -3635,6 +3660,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
         End Try
         LinkDraftAttachments(st.DraftKey, savedId.Split(" "c)(0))   ' the Attachments join the saved order
         RememberOrderCatalog(st)   ' its source and items show in the lists next time
+        loanNote &= SaveItemNotes(st, savedId)
+        loanNote &= SaveQtyNotes(st, savedId)
         ResetOrder()
         If savedId.Contains("""") Then
             ShowMsg("Orders saved: " & savedId & "." & loanNote, loanNote <> "")   ' a shop order: four entries
@@ -3741,13 +3768,19 @@ Partial Class ExpensesAndDebtsWShopOneGo
             Dim col As ItemCol = st.Items(st.Items.Count - 1)
             col.Profit = OptDecimal(it, "Unit_Profit")
             col.IsProfits = items.Columns.Contains("Is_Profits") AndAlso Not IsDBNull(it("Is_Profits")) AndAlso CBool(it("Is_Profits"))
+            col.Note = If(items.Columns.Contains("Item_Note"), ColText(it, "Item_Note"), "")
             colByItem(it("OrderItem_ID").ToString()) = st.Items.Count - 1
         Next
         For Each qr As DataRow In qtys.Rows
             Dim col As Integer
             Dim m As MemberLine = LineForSaved(st, qr("Member_ID").ToString(), ColText(qr, "Line_Type"))
             ' added up: a split payment saved the member's quantities on several lines
-            If m IsNot Nothing AndAlso colByItem.TryGetValue(qr("OrderItem_ID").ToString(), col) Then m.Qty(col) += DbDecimal(qr("Quantity"))
+            If m IsNot Nothing AndAlso colByItem.TryGetValue(qr("OrderItem_ID").ToString(), col) Then
+                m.Qty(col) += DbDecimal(qr("Quantity"))
+                If qtys.Columns.Contains("Qty_Note") AndAlso ColText(qr, "Qty_Note").Trim() <> "" AndAlso QtyNoteOf(m, st.Items(col).Title) = "" Then
+                    SetQtyNote(m, st.Items(col).Title, ColText(qr, "Qty_Note"))
+                End If
+            End If
         Next
 
         ' Credit and Withdraw as saved
@@ -3918,13 +3951,21 @@ Partial Class ExpensesAndDebtsWShopOneGo
         Return ids
     End Function
 
+    Protected Sub btnItemsClear_Click(sender As Object, e As EventArgs) Handles btnItemsClear.Click
+        ddlItemsAccount.SelectedIndex = -1
+        txtItemsFrom.Text = ""
+        txtItemsTo.Text = ""
+        txtItemsSearch.Text = ""
+    End Sub
+
     Private Sub RefreshItems()
         Dim dt As DataTable
         Try
             FillMemberFilter(ddlItemsMember, "All", "*")
             dt = OrdersDB.GetDataTable(
-                "SELECT oi.Item_Name, oi.Order_ID, omi.Member_ID, omi.Quantity, oi.Unit_Price " &
-                "FROM Order_Member_Items AS omi INNER JOIN Order_Items AS oi ON omi.OrderItem_ID = oi.OrderItem_ID")
+                "SELECT oi.Item_Name, oi.Order_ID, omi.Member_ID, omi.Quantity, oi.Unit_Price, o.Order_Date, o.Order_Source " &
+                "FROM (Order_Member_Items AS omi INNER JOIN Order_Items AS oi ON omi.OrderItem_ID = oi.OrderItem_ID) " &
+                "LEFT JOIN Orders AS o ON oi.Order_ID = o.Order_ID")
         Catch ex As Exception
             lblItemsMsg.Text = Server.HtmlEncode("Could not read the items: " & ex.Message)
             lblItemsMsg.Visible = True
@@ -3940,29 +3981,81 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 keys.Add(a.Id)
             Next
         End If
+
+        ' Account list: the picked person's accounts (every account for All); one account = its rows only
+        Dim curAcc As String = ddlItemsAccount.SelectedValue
+        ddlItemsAccount.Items.Clear()
+        ddlItemsAccount.Items.Add(New ListItem("All accounts", ""))
+        Dim accList As IEnumerable(Of Member) = If(memberKey <> "*", AccountsOfPerson(memberKey),
+                                                   LedgerMembers().Where(Function(x) x.IsActive AndAlso IsAccountMember(x)).OrderBy(Function(x) x.Name))
+        For Each acc As Member In accList
+            ddlItemsAccount.Items.Add(New ListItem(If(memberKey <> "*", ShortAccountName(acc), acc.Name), acc.Id))
+        Next
+        Dim accIt As ListItem = ddlItemsAccount.Items.FindByValue(If(curAcc, ""))
+        If accIt IsNot Nothing Then ddlItemsAccount.SelectedValue = accIt.Value
+        Dim onlyAcc As String = ddlItemsAccount.SelectedValue
+
+        ' Dates: the order's date from .. to (either may be empty)
+        Dim dFrom As Date? = Nothing, dTo As Date? = Nothing
+        Dim dd As Date
+        If Date.TryParseExact(txtItemsFrom.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, dd) Then dFrom = dd
+        If Date.TryParseExact(txtItemsTo.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, dd) Then dTo = dd
+        If dFrom.HasValue AndAlso dTo.HasValue AndAlso dFrom.Value > dTo.Value Then
+            Dim t As Date? = dFrom : dFrom = dTo : dTo = t
+        End If
+        litItemsPeriod.Text = If(dFrom.HasValue OrElse dTo.HasValue OrElse onlyAcc <> "",
+            "<div class=""mx-period"">Orders " &
+            If(dFrom.HasValue, "from " & dFrom.Value.ToString("dd/MM/yyyy") & " ", "") &
+            If(dTo.HasValue, "to " & dTo.Value.ToString("dd/MM/yyyy"), If(dFrom.HasValue, "to today", "of all dates")) &
+            If(onlyAcc <> "", "; account " & Server.HtmlEncode(LedgerName(onlyAcc)) & " only", "") & ".</div>", "")
         Dim cancelled As HashSet(Of String) = CancelledOrderIds()
         Dim qtyByItem As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
         Dim amountByItem As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
+        Dim ordersByItem As New Dictionary(Of String, SortedSet(Of String))(StringComparer.OrdinalIgnoreCase)   ' item -> its orders
+        Dim orderInfo As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)                    ' order -> "date source"
         For Each dr As DataRow In dt.Rows
             If cancelled.Contains(ColText(dr, "Order_ID").Trim()) Then Continue For   ' a cancelled order bought nothing
             If memberKey <> "*" AndAlso Not keys.Contains(dr("Member_ID").ToString()) Then Continue For
+            If onlyAcc <> "" AndAlso Not SameName(dr("Member_ID").ToString(), onlyAcc) Then Continue For
+            If dFrom.HasValue OrElse dTo.HasValue Then
+                Dim od As Date
+                Dim odText As String = ColText(dr, "Order_Date").Trim()
+                If Not (Date.TryParseExact(If(odText.Length >= 10, odText.Substring(0, 10), odText), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, od) OrElse
+                        Date.TryParse(odText, CultureInfo.InvariantCulture, DateTimeStyles.None, od)) Then Continue For
+                If dFrom.HasValue AndAlso od.Date < dFrom.Value.Date Then Continue For
+                If dTo.HasValue AndAlso od.Date > dTo.Value.Date Then Continue For
+            End If
             Dim itemName As String = ColText(dr, "Item_Name").Trim()
             If itemName = "" OrElse IsSettlementItem(itemName) Then Continue For
             Dim q As Decimal = DbDecimal(dr("Quantity"))
             AddTo(qtyByItem, itemName, q)
             AddTo(amountByItem, itemName, q * DbDecimal(dr("Unit_Price")))
+            Dim oid As String = ColText(dr, "Order_ID").Trim()
+            If oid <> "" Then
+                If Not ordersByItem.ContainsKey(itemName) Then ordersByItem(itemName) = New SortedSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                ordersByItem(itemName).Add(oid)
+                If Not orderInfo.ContainsKey(oid) Then orderInfo(oid) = (ColText(dr, "Order_Date").Trim() & " " & ColText(dr, "Order_Source").Trim()).Trim()
+            End If
         Next
 
         Dim sb As New System.Text.StringBuilder()
-        sb.Append("<table class=""items-grid""><tr><th>Item</th><th class=""r"">Quantity</th><th class=""r"">Amount</th></tr>")
+        sb.Append("<table class=""items-grid""><tr><th>Item</th><th class=""r"">Quantity</th><th class=""r"">Amount</th><th>Orders</th></tr>")
         Dim totalQty As Decimal = 0D, totalAmount As Decimal = 0D
         For Each kv As KeyValuePair(Of String, Decimal) In amountByItem.OrderByDescending(Function(x) x.Value)
             Dim q As Decimal = qtyByItem(kv.Key)
-            sb.AppendFormat("<tr><td>{0}</td><td class=""r"">{1}</td><td class=""r b"">{2}</td></tr>",
-                            Server.HtmlEncode(kv.Key), Qty(q), Money(kv.Value))
+            ' the orders it was in, newest first (point at one: its date and source)
+            Dim ordCell As String = ""
+            If ordersByItem.ContainsKey(kv.Key) Then
+                Dim ids As List(Of String) = ordersByItem(kv.Key).OrderByDescending(Function(x) Val(x)).ToList()
+                ordCell = "<span class=""it-ocount"">" & ids.Count & "</span>" &
+                          String.Join(" ", ids.Select(Function(x) "<span class=""it-ord"" title=""" & Server.HtmlEncode(If(orderInfo.ContainsKey(x), orderInfo(x), "")) & """>" & Server.HtmlEncode(x) & "</span>"))
+            End If
+            sb.AppendFormat("<tr class=""it-row"" data-q=""{3}"" data-a=""{4}""><td>{0}</td><td class=""r"">{1}</td><td class=""r b"">{2}</td><td class=""it-orders"">{5}</td></tr>",
+                            Server.HtmlEncode(kv.Key), Qty(q), Money(kv.Value),
+                            q.ToString(CultureInfo.InvariantCulture), kv.Value.ToString(CultureInfo.InvariantCulture), ordCell)
             totalQty += q : totalAmount += kv.Value
         Next
-        sb.AppendFormat("<tr class=""total""><td>Total</td><td class=""r"">{0}</td><td class=""r"">{1}</td></tr></table>",
+        sb.AppendFormat("<tr class=""total""><td>Total</td><td class=""r"">{0}</td><td class=""r"">{1}</td><td></td></tr></table>",
                         Qty(totalQty), Money(totalAmount))
         litItems.Text = sb.ToString()
     End Sub
@@ -3997,11 +4090,40 @@ Partial Class ExpensesAndDebtsWShopOneGo
             If it IsNot Nothing Then ddlMxMember.SelectedValue = it.Value
             Dim only As String = ddlMxMember.SelectedValue
 
+            ' Account list: the picked person's accounts (all accounts when All is picked); keeps the pick
+            Dim curAcc As String = ddlMxAccount.SelectedValue
+            ddlMxAccount.Items.Clear()
+            ddlMxAccount.Items.Add(New ListItem("All accounts", ""))
+            Dim accs As IEnumerable(Of Member) = If(only <> "", AccountsOfPerson(only),
+                                                    LedgerMembers().Where(Function(x) x.IsActive AndAlso IsAccountMember(x)).OrderBy(Function(x) x.Name))
+            For Each acc As Member In accs
+                ddlMxAccount.Items.Add(New ListItem(If(only <> "", ShortAccountName(acc), acc.Name), acc.Id))
+            Next
+            Dim accIt As ListItem = ddlMxAccount.Items.FindByValue(If(curAcc, ""))
+            If accIt IsNot Nothing Then ddlMxAccount.SelectedValue = accIt.Value
+            Dim onlyAcc As String = ddlMxAccount.SelectedValue
+
+            ' Dates: To alone = who owes whom on that day; From = what changed in the period (minus = repaid)
+            Dim dFrom As Date? = Nothing, dTo As Date? = Nothing
+            Dim dd As Date
+            If Date.TryParseExact(txtMxFrom.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, dd) Then dFrom = dd
+            If Date.TryParseExact(txtMxTo.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, dd) Then dTo = dd
+            If dFrom.HasValue AndAlso dTo.HasValue AndAlso dFrom.Value > dTo.Value Then
+                Dim t As Date? = dFrom : dFrom = dTo : dTo = t
+            End If
+            Dim periodMode As Boolean = dFrom.HasValue
+            litMxPeriod.Text = "<div class=""mx-period"">" &
+                If(periodMode, "Changes from " & dFrom.Value.ToString("dd/MM/yyyy") & " to " & If(dTo.HasValue, dTo.Value.ToString("dd/MM/yyyy"), "today") &
+                               ": new debts minus repayments (a minus amount was repaid).",
+                   "Who owes whom " & If(dTo.HasValue, "on " & dTo.Value.ToString("dd/MM/yyyy"), "today") & ".") &
+                If(onlyAcc <> "", " Account: " & Server.HtmlEncode(LedgerName(onlyAcc)) & " only.", "") & "</div>"
+
             ' Debts per pair of people (lender, borrower) and, per pair, which of the lender's accounts lent how much
             Dim owed As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)          ' "lender|borrower" -> amount
             Dim byAccount As New Dictionary(Of String, Dictionary(Of String, Decimal))(StringComparer.OrdinalIgnoreCase)
-            For Each c As FlowCell In LQ().PairwiseDebts()
+            For Each c As FlowCell In MatrixDebts(dFrom, dTo)
                 If c.Amount = 0D Then Continue For
+                If onlyAcc <> "" AndAlso Not (SameName(c.FromId, onlyAcc) OrElse SameName(c.ToId, onlyAcc)) Then Continue For
                 Dim lender As String = PersonOf(c.FromId), borrower As String = PersonOf(c.ToId)
                 If SameName(lender, borrower) Then Continue For   ' between one person's own accounts
                 Dim key As String = lender & "|" & borrower
@@ -4009,13 +4131,16 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 If Not byAccount.ContainsKey(key) Then byAccount(key) = New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
                 byAccount(key)(c.FromId) = If(byAccount(key).ContainsKey(c.FromId), byAccount(key)(c.FromId), 0D) + c.Amount
             Next
-            ' Net out: when two people owe each other, keep only the difference
+            ' Net out: when two people owe each other, keep only the difference, on the side of the bigger one
+            ' (a period can give a minus: more was repaid than lent)
             Dim net As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
             For Each kv As KeyValuePair(Of String, Decimal) In owed
                 Dim parts As String() = kv.Key.Split("|"c)
                 Dim back As String = parts(1) & "|" & parts(0)
-                Dim amount As Decimal = Math.Round(kv.Value - If(owed.ContainsKey(back), owed(back), 0D), 3)
-                If amount > 0D Then net(kv.Key) = amount
+                Dim other As Decimal = If(owed.ContainsKey(back), owed(back), 0D)
+                If Math.Abs(kv.Value) < Math.Abs(other) OrElse (Math.Abs(kv.Value) = Math.Abs(other) AndAlso String.Compare(kv.Key, back, StringComparison.OrdinalIgnoreCase) > 0) Then Continue For
+                Dim amount As Decimal = Math.Round(kv.Value - other, 3)
+                If amount > 0D OrElse (periodMode AndAlso amount <> 0D) Then net(kv.Key) = amount
             Next
 
             Dim people As List(Of String) = net.Keys.SelectMany(Function(k) k.Split("|"c)).Distinct(StringComparer.OrdinalIgnoreCase).
@@ -4036,25 +4161,58 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 sb.AppendFormat("<tr class=""head lend""><td>Lend</td><td class=""r"">{0}</td></tr>",
                                 If(lend.Count = 0, "&ndash;", "(" & Money(lend.Sum(Function(kv) kv.Value)) & ")"))
                 For Each kv As KeyValuePair(Of String, Decimal) In lend
-                    sb.AppendFormat("<tr class=""part""><td class=""who"">{0}{1}</td><td class=""r"">{2}</td></tr>",
-                                    Server.HtmlEncode(LedgerName(kv.Key.Split("|"c)(1))), ViaText(byAccount, kv.Key, personId), Money(kv.Value))
+                    sb.AppendFormat("<tr class=""part""><td class=""who"">{0}{1}</td><td class=""r{3}"">{2}</td></tr>",
+                                    Server.HtmlEncode(LedgerName(kv.Key.Split("|"c)(1))), ViaText(byAccount, kv.Key, personId), Money(kv.Value), If(kv.Value < 0D, " neg", ""))
                 Next
                 sb.AppendFormat("<tr class=""head repay""><td>Repay</td><td class=""r"">{0}</td></tr>",
                                 If(repay.Count = 0, "&ndash;", "(" & Money(repay.Sum(Function(kv) kv.Value)) & ")"))
                 For Each kv As KeyValuePair(Of String, Decimal) In repay
                     Dim lender As String = kv.Key.Split("|"c)(0)
-                    sb.AppendFormat("<tr class=""part""><td class=""who"">{0}{1}</td><td class=""r"">{2}</td></tr>",
-                                    Server.HtmlEncode(LedgerName(lender)), ViaText(byAccount, kv.Key, lender), Money(kv.Value))
+                    sb.AppendFormat("<tr class=""part""><td class=""who"">{0}{1}</td><td class=""r{3}"">{2}</td></tr>",
+                                    Server.HtmlEncode(LedgerName(lender)), ViaText(byAccount, kv.Key, lender), Money(kv.Value), If(kv.Value < 0D, " neg", ""))
                 Next
                 sb.Append("</table></fieldset>")
             Next
             sb.Append("</div>")
-            litMatrices.Text = If(people.Count = 0, "<div class=""tab-note"">" & If(only = "", "Nobody owes anybody.", "Nothing to repay or lend for this member.") & "</div>",
+            litMatrices.Text = If(people.Count = 0, "<div class=""tab-note"">" & If(periodMode, "No debts were made or repaid in this period.", If(only = "", "Nobody owes anybody.", "Nothing to repay or lend for this member.")) & "</div>",
                                   sb.ToString())
         Catch ex As Exception
             lblMxMsg.Text = Server.HtmlEncode("Could not read the debts: " & ex.Message)
             lblMxMsg.Visible = True
         End Try
+    End Sub
+
+    ''' <summary>
+    ''' Debts between accounts (lender account -> borrower account), from the receivables:
+    ''' no From date = what is owed on the To date (or today); a From date = what changed from that day to the To date.
+    ''' </summary>
+    Private Function MatrixDebts(dFrom As Date?, dTo As Date?) As List(Of FlowCell)
+        If Not dFrom.HasValue Then Return LQ().PairwiseDebts(dTo)
+        Dim accounts As Dictionary(Of Integer, Account) = Ledger.Store.GetAccounts().ToDictionary(Function(a) a.Id)
+        Dim cells As New Dictionary(Of String, FlowCell)(StringComparer.OrdinalIgnoreCase)
+        For Each j As Journal In Ledger.Store.GetJournals()
+            If j.JournalDate.Date < dFrom.Value.Date Then Continue For
+            If dTo.HasValue AndAlso j.JournalDate.Date > dTo.Value.Date Then Continue For
+            For Each e As Entry In j.Entries
+                Dim a As Account = Nothing
+                If Not accounts.TryGetValue(e.AccountId, a) OrElse a.Kind <> AccountKind.Receivable Then Continue For
+                Dim key As String = a.MemberId & "|" & a.CounterpartyId
+                Dim c As FlowCell = Nothing
+                If Not cells.TryGetValue(key, c) Then
+                    c = New FlowCell With {.FromId = a.MemberId, .ToId = a.CounterpartyId}
+                    cells(key) = c
+                End If
+                c.Amount += e.Amount
+            Next
+        Next
+        Return cells.Values.Where(Function(c) c.Amount <> 0D).ToList()
+    End Function
+
+    Protected Sub btnMxClear_Click(sender As Object, e As EventArgs) Handles btnMxClear.Click
+        ddlMxAccount.SelectedIndex = -1
+        txtMxFrom.Text = ""
+        txtMxTo.Text = ""
+        txtMxSearch.Text = ""
     End Sub
 
     ''' <summary>"via BBK_0117 12.000, Cash 8.000": which of the lender's accounts lent, when more than one did.</summary>
@@ -4192,7 +4350,7 @@ Partial Class ExpensesAndDebtsWShopOneGo
         New String() {"EXPENSE", "#7e22ce", "#f0e6fc"},
         New String() {"ORDERS", "#475569", "#eceff3"}}
 
-    Private Function TxCardsHtml(f As MemberFigures, orders As Integer, small As Boolean) As String
+    Private Function TxCardsHtml(f As MemberFigures, orders As Integer, small As Boolean, Optional avg As Tuple(Of Decimal, Integer) = Nothing) As String
         Dim values As Decimal() = {Bal(f), CashOf(f), f.OwedToThem, f.TheyOwe, f.Expense, orders}
         Dim sb As New System.Text.StringBuilder("<div class=""tx-cards" & If(small, " small", "") & """>")
         For i As Integer = 0 To TxCards.Length - 1
@@ -4204,9 +4362,35 @@ Partial Class ExpensesAndDebtsWShopOneGo
                             c(2), c(1), c(0), If(Not isOrders AndAlso v < 0D, " neg", ""),
                             If(isOrders, v.ToString("0", CultureInfo.InvariantCulture), Money(v)))
         Next
+        ' Daily Average: what the rows shown spent (Items Amount), a day
+        If avg IsNot Nothing Then
+            Dim days As Integer = Math.Max(avg.Item2, 1)
+            Dim perDay As Decimal = If(avg.Item2 <= 0, 0D, Math.Round(avg.Item1 / days, 3))
+            sb.AppendFormat("<div class=""tx-card avg"" style=""background:#e0f2f1"" title=""{2}""><div class=""bar"" style=""background:#0f766e""></div>" &
+                            "<div class=""body""><div class=""cap"">DAILY AVERAGE</div><div class=""val{1}"" style=""color:#0f766e"">{0}</div></div></div>",
+                            Money(perDay), If(perDay < 0D, " neg", ""),
+                            Server.HtmlEncode(If(avg.Item2 <= 0, "Nothing spent in the rows shown",
+                                                 Money(avg.Item1) & " spent in the rows shown / " & days & " day(s)")))
+        End If
         sb.Append("</div>")
         Return sb.ToString()
     End Function
+
+    ''' <summary>Days for the Daily Average: From (or the first row shown) .. To (or today); 0 when no row is shown.</summary>
+    Private Shared Function AvgDays(shown As Integer, firstShown As Date?, fFrom As Date?, fTo As Date?) As Integer
+        If shown = 0 Then Return 0
+        Dim startDay As Date = If(fFrom.HasValue, fFrom.Value.Date, If(firstShown.HasValue, firstShown.Value.Date, Date.Today))
+        Dim endDay As Date = If(fTo.HasValue, fTo.Value.Date, Date.Today)
+        If endDay < startDay Then endDay = startDay
+        Return CInt((endDay - startDay).TotalDays) + 1
+    End Function
+
+    Protected Sub btnTxClear_Click(sender As Object, e As EventArgs) Handles btnTxClear.Click
+        txtTxFrom.Text = ""
+        txtTxTo.Text = ""
+        txtTxTitle.Text = ""
+        ddlTxPaidBy.SelectedIndex = -1
+    End Sub
 
     Private Sub RefreshTransactions()
         litTxPerson.Text = ""
@@ -4233,6 +4417,27 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 Return
             End If
         End If
+
+        ' Paid by: every account (keeps the pick)
+        Dim curPaid As String = ddlTxPaidBy.SelectedValue
+        ddlTxPaidBy.Items.Clear()
+        ddlTxPaidBy.Items.Add(New ListItem("Anyone", ""))
+        For Each acc As Member In LedgerMembers().Where(Function(x) x.IsActive AndAlso IsAccountMember(x)).OrderBy(Function(x) x.Name)
+            ddlTxPaidBy.Items.Add(New ListItem(acc.Name, acc.Id))
+        Next
+        Dim paidIt As ListItem = ddlTxPaidBy.Items.FindByValue(If(curPaid, ""))
+        If paidIt IsNot Nothing Then ddlTxPaidBy.SelectedValue = paidIt.Value
+        Dim fPaid As String = ddlTxPaidBy.SelectedValue
+        Dim fText As String = txtTxTitle.Text.Trim()
+        Dim fFrom As Date? = Nothing, fTo As Date? = Nothing
+        Dim fd As Date
+        If Date.TryParseExact(txtTxFrom.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, fd) Then fFrom = fd
+        If Date.TryParseExact(txtTxTo.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, fd) Then fTo = fd
+        If fFrom.HasValue AndAlso fTo.HasValue AndAlso fFrom.Value > fTo.Value Then
+            Dim t As Date? = fFrom : fFrom = fTo : fTo = t
+        End If
+        Dim filtering As Boolean = fFrom.HasValue OrElse fTo.HasValue OrElse fText <> "" OrElse fPaid <> ""
+        litTxFilter.Text = ""
 
         Dim personId As String = ddlTxMember.SelectedValue
         If personId = "" Then Return   ' "[Select A Member]"
@@ -4279,8 +4484,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
             If groupNames <> "" Then info.Add("<span>Groups: <b>" & Server.HtmlEncode(groupNames) & "</b></span>")
             info.Add("<span>Status: <b>" & Server.HtmlEncode(If(person.IsFrozen, "Frozen", "Active")) & "</b></span>")
             info.Add("<span>Accounts: <b>" & Server.HtmlEncode(String.Join(", ", accounts.Select(Function(a) ShortAccountName(a)))) & "</b></span>")
-            litTxPerson.Text = "<div class=""tx-person""><h2>" & Server.HtmlEncode(person.Name) & "</h2>" &
-                               "<div class=""info"">" & String.Join("", info) & "</div>" & TxCardsHtml(total, allOrders, False) & "</div>"
+            ' (written after the accounts: the Daily Average needs the rows shown)
+            Dim pSpent As Decimal = 0D, pFirst As Date? = Nothing, pShown As Integer = 0, pAll As Integer = 0
 
             ' One grid per account
             Dim headers As String() = {"Date &amp; Time", "Order ID", "Title", "Type", "Account",
@@ -4298,7 +4503,9 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 sb.Append("<fieldset class=""tx-acc").Append(If(isLoan, " loan", "")).Append(""">")
                 sb.Append("<legend>").Append(Server.HtmlEncode(ShortAccountName(a)))
                 If typeText <> "" Then sb.Append("<span class=""type"">").Append(Server.HtmlEncode(typeText)).Append("</span>")
-                sb.Append("</legend>").Append(TxCardsHtml(q.Summary(a.Id), accOrders, True))
+                sb.Append("</legend>")
+                Dim cardsAt As Integer = sb.Length            ' the account's cards go here once its rows are known
+                Dim aSpent As Decimal = 0D, aFirst As Date? = Nothing, aShown As Integer = 0
 
                 sb.Append("<div class=""tx-scroll""><table class=""tx-grid""><tr>")
                 For i As Integer = 0 To headers.Length - 1
@@ -4343,6 +4550,37 @@ Partial Class ExpensesAndDebtsWShopOneGo
                     Dim titleText As String = If(isOrder, CleanTitle(oi(2)), j.Memo)
                     Dim jType As String = j.JournalType & If(q.IsCancelled(j.Id), " (cancelled)", "")
 
+                    ' ---- filters: date, title (order no. and items too), who paid ----
+                    pAll += 1
+                    Dim rowDate As Date = j.JournalDate.Date
+                    If isOrder Then
+                        Dim od As Date
+                        If Date.TryParseExact(If(oi(0), "").Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, od) Then rowDate = od
+                    End If
+                    If fFrom.HasValue AndAlso rowDate < fFrom.Value.Date Then Continue For
+                    If fTo.HasValue AndAlso rowDate > fTo.Value.Date Then Continue For
+                    If fText <> "" Then
+                        Dim hay As String = titleText & " " & j.OrderId & " " & String.Join(" ", lines)
+                        If hay.IndexOf(fText, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
+                    End If
+                    If fPaid <> "" Then
+                        ' who paid this row: the payer of the account's own line (itself when it paid), or itself when it paid for others
+                        Dim rowPayers As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                        If isOrder Then
+                            For Each om As DataRow In oms.Rows.Cast(Of DataRow)().Where(Function(r) r("Order_ID").ToString() = orderId)
+                                Dim payerId As String = ColText(om, "Account_ID").Trim()
+                                If SameName(om("Member_ID").ToString(), accId) Then rowPayers.Add(If(payerId = "", accId, payerId))
+                                If SameName(payerId, accId) Then rowPayers.Add(accId)
+                            Next
+                        Else
+                            rowPayers.Add(accId)
+                        End If
+                        If Not rowPayers.Contains(fPaid) Then Continue For
+                    End If
+                    aShown += 1
+                    aSpent += sl.Change.Expense
+                    If Not aFirst.HasValue OrElse rowDate < aFirst.Value Then aFirst = rowDate
+
                     sb.Append("<tr>")
                     sb.Append("<td>").Append(Server.HtmlEncode(whenText)).Append("</td>")
                     sb.Append("<td>").Append(Server.HtmlEncode(j.OrderId)).Append("</td>")
@@ -4364,10 +4602,27 @@ Partial Class ExpensesAndDebtsWShopOneGo
                 Next
                 If statement.Count = 0 Then
                     sb.Append("<tr><td colspan=""").Append(headers.Length).Append(""" class=""tab-note"">No transactions on this account yet.</td></tr>")
+                ElseIf aShown = 0 Then
+                    sb.Append("<tr><td colspan=""").Append(headers.Length).Append(""" class=""tab-note"">No transactions match the filters.</td></tr>")
                 End If
                 sb.Append("</table></div></fieldset>")
+                ' the account's cards, with its Daily Average over the rows shown
+                sb.Insert(cardsAt, TxCardsHtml(q.Summary(a.Id), accOrders, True, Tuple.Create(aSpent, AvgDays(aShown, aFirst, fFrom, fTo))))
+                pSpent += aSpent : pShown += aShown
+                If aFirst.HasValue AndAlso (Not pFirst.HasValue OrElse aFirst.Value < pFirst.Value) Then pFirst = aFirst
             Next
             litTransactions.Text = sb.ToString()
+            litTxPerson.Text = "<div class=""tx-person""><h2>" & Server.HtmlEncode(person.Name) & "</h2>" &
+                               "<div class=""info"">" & String.Join("", info) & "</div>" &
+                               TxCardsHtml(total, allOrders, False, Tuple.Create(pSpent, AvgDays(pShown, pFirst, fFrom, fTo))) & "</div>"
+            If filtering Then
+                Dim parts As New List(Of String)
+                If fFrom.HasValue OrElse fTo.HasValue Then parts.Add(If(fFrom.HasValue, "from " & fFrom.Value.ToString("dd/MM/yyyy") & " ", "") & "to " & If(fTo.HasValue, fTo.Value.ToString("dd/MM/yyyy"), "today"))
+                If fText <> "" Then parts.Add("title has """ & fText & """")
+                If fPaid <> "" Then parts.Add("paid by " & LedgerName(fPaid))
+                litTxFilter.Text = "<div class=""mx-period"">Showing " & pShown & " of " & pAll & " transactions: " & Server.HtmlEncode(String.Join(", ", parts)) &
+                                   ". The cards show the balances of today; Daily Average is for the rows shown.</div>"
+            End If
         Catch ex As Exception
             lblTxMsg.Text = Server.HtmlEncode("Could not load transactions: " & ex.Message)
             lblTxMsg.Visible = True
@@ -5176,6 +5431,230 @@ Partial Class ExpensesAndDebtsWShopOneGo
     End Function
 
     ' ====================================================================
+    '  ITEM NOTES: a comment on an item of the order (Items dialog, Note tab; or the item's edit dialog).
+    '  Saved in Order_Items.Item_Note (MEMO), added to the table automatically the first time.
+    ' ====================================================================
+
+    Private itemNoteChecked As Boolean
+
+    Private Sub EnsureItemNoteColumn()
+        If itemNoteChecked Then Return
+        itemNoteChecked = True
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Dim cols As DataTable = cn.GetOleDbSchemaTable(System.Data.OleDb.OleDbSchemaGuid.Columns, New Object() {Nothing, Nothing, "Order_Items", "Item_Note"})
+            If cols IsNot Nothing AndAlso cols.Rows.Count > 0 Then Return
+            Using cmd As New System.Data.OleDb.OleDbCommand("ALTER TABLE Order_Items ADD COLUMN Item_Note MEMO", cn)
+                cmd.ExecuteNonQuery()
+            End Using
+        End Using
+    End Sub
+
+    ''' <summary>After Process: each item's note goes to its row in every order just saved.</summary>
+    Private Function SaveItemNotes(st As OrderState, savedId As String) As String
+        Dim noted As List(Of ItemCol) = st.Items.Where(Function(x) Not String.IsNullOrWhiteSpace(x.Note)).ToList()
+        If noted.Count = 0 OrElse String.IsNullOrEmpty(savedId) Then Return ""
+        Try
+            EnsureItemNoteColumn()
+            ' savedId: "00201"  or  "00201 ""title"", 00202 ""title"""  (a shop order saves several)
+            Dim ids As List(Of String) = System.Text.RegularExpressions.Regex.Matches(savedId, "(?:^|,\s*)(\d+)").
+                                         Cast(Of System.Text.RegularExpressions.Match)().Select(Function(m) m.Groups(1).Value).ToList()
+            Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+                For Each orderId As String In ids
+                    For Each it As ItemCol In noted
+                        Using cmd As New System.Data.OleDb.OleDbCommand("UPDATE Order_Items SET Item_Note = ? WHERE Order_ID = ? AND Item_Name = ?", cn)
+                            cmd.Parameters.Add("@n", System.Data.OleDb.OleDbType.LongVarWChar).Value = it.Note.Trim()
+                            cmd.Parameters.AddWithValue("@o", orderId)
+                            cmd.Parameters.AddWithValue("@i", it.Title)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    Next
+                Next
+            End Using
+            Return ""
+        Catch ex As Exception
+            Return " The item notes were not saved: " & ex.Message
+        End Try
+    End Function
+
+    ' ====================================================================
+    '  ORDER OUTLINE (sub-tab): every item with how many were ordered in all, and by whom.
+    '  The members' quantities only (the shop's own stock/loss lines and the Profits column are left out).
+    ' ====================================================================
+
+    Private Shared Function QtyText(q As Decimal) As String
+        Return If(q = Math.Truncate(q), q.ToString("0", CultureInfo.InvariantCulture), q.ToString("0.###", CultureInfo.InvariantCulture))
+    End Function
+
+    Private Sub BindOutline()
+        Dim st As OrderState = State
+        ' one row per item and change: "Falafel", "Falafel + Green Chill", "Burger - Tomato" are counted apart
+        Dim rows As New List(Of OutlineRow)
+        For c As Integer = 0 To st.Items.Count - 1
+            Dim it As ItemCol = st.Items(c)
+            If it.IsProfits Then Continue For
+            Dim variants As New Dictionary(Of String, OutlineRow)(StringComparer.OrdinalIgnoreCase)
+            For Each m As MemberLine In st.Members
+                If m.IsShopLine OrElse c >= m.Qty.Count OrElse m.Qty(c) = 0D Then Continue For
+                Dim change As String = QtyNoteOf(m, it.Title)
+                Dim r As OutlineRow = Nothing
+                If Not variants.TryGetValue(change, r) Then
+                    r = New OutlineRow With {.Item = it, .Change = change, .Col = c}
+                    variants(change) = r
+                End If
+                r.Total += m.Qty(c)
+                Dim who As String = If(String.IsNullOrEmpty(m.OwnerId), m.Name, LedgerName(m.OwnerId))
+                If Not r.ByWho.ContainsKey(who) Then r.ByWho(who) = 0D : r.WhoOrder.Add(who)
+                r.ByWho(who) += m.Qty(c)
+            Next
+            Dim itemTotal As Decimal = variants.Values.Sum(Function(x) x.Total)
+            For Each r As OutlineRow In variants.Values
+                r.ItemTotal = itemTotal
+                rows.Add(r)
+            Next
+        Next
+        ' the biggest items first; under an item, the plain one first, then its changes (most first)
+        rows = rows.Where(Function(r) r.Total <> 0D).
+                    OrderByDescending(Function(r) r.ItemTotal).ThenBy(Function(r) r.Item.Title, StringComparer.OrdinalIgnoreCase).
+                    ThenBy(Function(r) If(r.Change = "", 0, 1)).ThenByDescending(Function(r) r.Total).ThenBy(Function(r) r.Change).ToList()
+
+        Dim sb As New System.Text.StringBuilder()
+        If rows.Count = 0 Then
+            sb.Append("<div class=""tab-note"">Nothing ordered yet: enter quantities on the Order tab.</div>")
+        Else
+            Dim rowName As Func(Of OutlineRow, String) = Function(r) r.Item.Title & If(r.Change = "", "", " " & r.Change)
+            Dim plain As String = String.Join(vbLf, rows.Select(Function(r) QtyText(r.Total) & " " & rowName(r) &
+                                                                   If(String.IsNullOrWhiteSpace(r.Item.Note), "", " (" & r.Item.Note.Trim().Replace(vbCr, "").Replace(vbLf, "; ") & ")")))
+            Dim itemCount As Integer = rows.Select(Function(r) r.Col).Distinct().Count()
+            sb.AppendFormat("<div class=""ol-tools""><span class=""ol-sum"">{0} item(s), {1} piece(s) in all</span>" &
+                            "<button type=""button"" class=""btn-op"" onclick=""edCopyOutline(this);"" data-text=""{2}"">Copy list</button></div>",
+                            itemCount, QtyText(rows.Sum(Function(r) r.Total)), Server.HtmlEncode(plain))
+            sb.Append("<table class=""pay-grid ol-grid""><tr><th class=""ol-q"">Qty</th><th>Item</th><th>Note</th><th>Ordered by</th></tr>")
+            For Each r As OutlineRow In rows
+                sb.AppendFormat("<tr{5}><td class=""ol-q"">{0}</td><td class=""ol-item"">{1}{2}</td><td class=""ol-note"">{3}</td><td class=""ol-who"">{4}</td></tr>",
+                                QtyText(r.Total), Server.HtmlEncode(r.Item.Title),
+                                If(r.Change = "", "", " <span class=""ol-change"">" & Server.HtmlEncode(r.Change) & "</span>"),
+                                Server.HtmlEncode(If(r.Item.Note, "").Trim()).Replace(vbCrLf, "<br />").Replace(vbLf, "<br />"),
+                                Server.HtmlEncode(String.Join(", ", r.WhoOrder.Select(Function(w) w & " " & QtyText(r.ByWho(w))))),
+                                If(r.Change = "", "", " class=""ol-var"""))
+            Next
+            sb.Append("</table>")
+        End If
+        litOutline.Text = sb.ToString()
+    End Sub
+
+    Private Class OutlineRow
+        Public Item As ItemCol
+        Public Change As String = ""
+        Public Col As Integer
+        Public Total As Decimal
+        Public ItemTotal As Decimal
+        Public ByWho As New Dictionary(Of String, Decimal)(StringComparer.OrdinalIgnoreCase)
+        Public WhoOrder As New List(Of String)
+    End Class
+
+    Protected Sub lnkSubOutline_Click(sender As Object, e As EventArgs) Handles lnkSubOutline.Click
+        mvOrder.ActiveViewIndex = 3
+    End Sub
+
+    ' ====================================================================
+    '  QUANTITY WITH A CHANGE: a cell like "1 + Green Chill" or "2 - Tomato".
+    '  The number is the quantity (counts and amounts use it alone); "+ ..." / "- ..." is kept as the
+    '  member's change to that item (MemberLine.QtyNotes, by item title), shown again in the cell, in the
+    '  Order Outline as its own variant, and saved in Order_Member_Items.Qty_Note (TEXT 255, added automatically).
+    ' ====================================================================
+
+    Private Shared ReadOnly QtyCellRegex As New System.Text.RegularExpressions.Regex(
+        "^\s*(?<n>[+-]?\d+(?:[.,]\d+)?)?\s*(?<rest>.*)$", System.Text.RegularExpressions.RegexOptions.Singleline)
+
+    ''' <summary>"2 + Green Chill" -> (2, "+ Green Chill"); "1-Tomato" -> (1, "- Tomato"); "+ Ice" -> (1, "+ Ice"); "3" -> (3, "").</summary>
+    Private Shared Function SplitQtyCell(text As String) As Tuple(Of Decimal, String)
+        Dim s As String = If(text, "").Trim()
+        If s = "" Then Return Tuple.Create(0D, "")
+        Dim m As System.Text.RegularExpressions.Match = QtyCellRegex.Match(s)
+        Dim numText As String = m.Groups("n").Value
+        Dim rest As String = m.Groups("rest").Value.Trim()
+        Dim q As Decimal = If(numText = "", 0D, ParseNumber(numText.Replace(",", ".")))
+        Dim note As String = ""
+        If rest <> "" Then
+            If rest.StartsWith("+") OrElse rest.StartsWith("-") Then
+                note = rest.Substring(0, 1) & " " & rest.Substring(1).Trim()
+            Else
+                note = rest
+            End If
+            If note.Length > 255 Then note = note.Substring(0, 255)
+            If numText = "" Then q = 1D           ' "+ Ice" alone: one, with that change
+        End If
+        Return Tuple.Create(q, note)
+    End Function
+
+    Private Shared Function QtyNoteOf(m As MemberLine, title As String) As String
+        Dim n As String = Nothing
+        If m.QtyNotes IsNot Nothing AndAlso m.QtyNotes.TryGetValue(If(title, ""), n) Then Return If(n, "")
+        Return ""
+    End Function
+
+    Private Shared Sub SetQtyNote(m As MemberLine, title As String, note As String)
+        If m.QtyNotes Is Nothing Then m.QtyNotes = New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        If String.IsNullOrWhiteSpace(note) Then
+            m.QtyNotes.Remove(If(title, ""))
+        Else
+            m.QtyNotes(If(title, "")) = note.Trim()
+        End If
+    End Sub
+
+    Private qtyNoteChecked As Boolean
+
+    Private Sub EnsureQtyNoteColumn()
+        If qtyNoteChecked Then Return
+        qtyNoteChecked = True
+        Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+            Dim cols As DataTable = cn.GetOleDbSchemaTable(System.Data.OleDb.OleDbSchemaGuid.Columns, New Object() {Nothing, Nothing, "Order_Member_Items", "Qty_Note"})
+            If cols IsNot Nothing AndAlso cols.Rows.Count > 0 Then Return
+            Using cmd As New System.Data.OleDb.OleDbCommand("ALTER TABLE Order_Member_Items ADD COLUMN Qty_Note TEXT(255)", cn)
+                cmd.ExecuteNonQuery()
+            End Using
+        End Using
+    End Sub
+
+    ''' <summary>After Process: each member's change to an item goes on his rows of that item in the orders just saved.</summary>
+    Private Function SaveQtyNotes(st As OrderState, savedId As String) As String
+        Dim work As New List(Of Tuple(Of String, String, String))   ' member, item, note
+        For Each m As MemberLine In st.Members
+            If m.IsShopLine OrElse m.QtyNotes Is Nothing Then Continue For
+            For Each kv As KeyValuePair(Of String, String) In m.QtyNotes
+                Dim c As Integer = st.Items.FindIndex(Function(x) SameName(x.Title, kv.Key))
+                If c < 0 OrElse c >= m.Qty.Count OrElse m.Qty(c) = 0D OrElse String.IsNullOrWhiteSpace(kv.Value) Then Continue For
+                work.Add(Tuple.Create(m.Id, kv.Key, kv.Value))
+            Next
+        Next
+        If work.Count = 0 OrElse String.IsNullOrEmpty(savedId) Then Return ""
+        Try
+            EnsureQtyNoteColumn()
+            Dim ids As List(Of String) = System.Text.RegularExpressions.Regex.Matches(savedId, "(?:^|,\s*)(\d+)").
+                                         Cast(Of System.Text.RegularExpressions.Match)().Select(Function(x) x.Groups(1).Value).ToList()
+            Using cn As System.Data.OleDb.OleDbConnection = OpenOrdersDb()
+                For Each orderId As String In ids
+                    For Each w In work
+                        Using cmd As New System.Data.OleDb.OleDbCommand(
+                            "UPDATE Order_Member_Items SET Qty_Note = ? WHERE Order_ID = ? AND Member_ID = ? AND OrderItem_ID IN " &
+                            "(SELECT OrderItem_ID FROM Order_Items WHERE Order_ID = ? AND Item_Name = ?)", cn)
+                            cmd.Parameters.AddWithValue("@n", w.Item3)
+                            cmd.Parameters.AddWithValue("@o", orderId)
+                            cmd.Parameters.AddWithValue("@m", w.Item1)
+                            cmd.Parameters.AddWithValue("@o2", orderId)
+                            cmd.Parameters.AddWithValue("@i", w.Item2)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    Next
+                Next
+            End Using
+            Return ""
+        Catch ex As Exception
+            Return " The quantity notes (+/-) were not saved: " & ex.Message
+        End Try
+    End Function
+
+    ' ====================================================================
     '  ORDER SOURCES AND THEIR ITEMS (Order tab)
     '  [...] next to Order Source: a list of the sources already used (searchable), or a new one.
     '  [Add Items]: the items bought from the order's source before (last price), searchable, tick to add them
@@ -5384,6 +5863,8 @@ Partial Class ExpensesAndDebtsWShopOneGo
         End Try
         txtPickNewTitle.Text = ""
         txtPickNewPrice.Text = Money(0D)
+        hfPickNotes.Value = ""
+        hfPickTab.Value = "items"
         lblPickItemsErr.Visible = False
         pnlPickItems.Visible = True
     End Sub
@@ -5401,7 +5882,18 @@ Partial Class ExpensesAndDebtsWShopOneGo
     Private Function AddItemIfMissing(title As String, price As Decimal) As Boolean
         If State.Items.Any(Function(x) SameName(x.Title, title)) Then Return False
         AddItemColumn(title, price)
+        State.Items(State.Items.Count - 1).Note = PickNoteFor(title)   ' its own note from the Note tab
         Return True
+    End Function
+
+    ''' <summary>The Note tab's notes, one per item: "title<US>note" entries joined by <RS> (filled by the page's script).</summary>
+    Private Function PickNoteFor(title As String) As String
+        For Each entry As String In If(hfPickNotes.Value, "").Split(ChrW(30))
+            Dim cut As Integer = entry.IndexOf(ChrW(31))
+            If cut <= 0 Then Continue For
+            If SameName(entry.Substring(0, cut).Trim(), title) Then Return entry.Substring(cut + 1).Trim()
+        Next
+        Return ""
     End Function
 
     Protected Sub btnPickNewAdd_Click(sender As Object, e As EventArgs) Handles btnPickNewAdd.Click

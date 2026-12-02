@@ -711,6 +711,27 @@ a.file-tile { text-decoration: none; cursor: pointer; }
             border: 1px solid #93b4d8; border-radius: 5px; background: #fff; color: #1e4f8a; cursor: pointer; }
 .paste-dt:hover { background: #1e4f8a; color: #fff; }
 .paste-dt-box { display: none; margin-left: 8px; width: 120px; font-size: 12px; padding: 2px 6px; border: 1px solid #93b4d8; border-radius: 4px; }
+.pick-tabs { display: flex; gap: 4px; border-bottom: 1.5px solid #cbd5e1; margin: 4px 0 10px; }
+.pick-tab { border: 1.5px solid #cbd5e1; border-bottom: none; background: #eef2f7; color: #334155; padding: 6px 18px; border-radius: 8px 8px 0 0;
+            font: inherit; font-weight: 600; cursor: pointer; margin-bottom: -1.5px; }
+.pick-tab.on { background: #fff; color: #0f172a; }
+.pick-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: #2563eb; margin-left: 6px; vertical-align: middle; }
+.pick-note-rows { max-height: 330px; overflow: auto; }
+.pick-note-row { margin-bottom: 10px; }
+.pick-note-row label { display: block; font-weight: 600; font-size: 13px; color: #1e293b; margin-bottom: 3px; }
+.pick-note-row label small { font-weight: 400; color: #64748b; margin-left: 6px; }
+.pick-note-row textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 48px; }
+.it-note { color: #2563eb; font-size: 12px; }
+.ol-wrap { padding: 10px 4px; }
+.ol-tools { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.ol-sum { color: #475569; font-weight: 600; }
+.ol-grid { width: auto; min-width: 520px; }
+.ol-grid td.ol-q, .ol-grid th.ol-q { text-align: right; width: 70px; font-weight: 700; font-size: 16px; }
+.ol-grid td.ol-item { font-weight: 600; }
+.ol-grid .ol-change { font-weight: 600; color: #b45309; }
+.ol-grid tr.ol-var td.ol-item { padding-left: 22px; }
+.ol-grid td.ol-note { color: #1d4ed8; font-size: 13px; max-width: 320px; }
+.ol-grid td.ol-who { color: #64748b; font-size: 13px; }
 .src-pick { display: flex; gap: 4px; align-items: center; }
 .src-btn { padding: 5px 10px; }
 .src-list { width: 100%; min-width: 360px; font: inherit; font-size: 14px; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 4px; }
@@ -766,6 +787,18 @@ ul.pi-list li label { margin-left: 6px; }
 .orders-list th { background: #1a1464; color: #fff; padding: 7px 10px; text-align: left; }
 .orders-list td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
 .orders-list a { color: #1a1464; font-weight: 700; }
+/* Load Previous Order: title and note on top, the list scrolls under its fixed header row, Cancel stays at the bottom */
+.lp-box { display: flex; flex-direction: column; max-height: 85vh; overflow: hidden; }
+.lp-box > h3, .lp-box > .modal-note, .lp-filters { flex: 0 0 auto; }
+.lp-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.lp-filters .lbl { font-weight: 600; font-size: 13px; }
+.lp-filters .lp-search { flex: 1 1 200px; min-width: 180px; }
+.lp-filters .lp-date { width: 140px; }
+.lp-filters .lp-status { width: auto; max-width: 150px; padding: 6px 30px 6px 10px; }
+.lp-count { margin-left: auto; color: #64748b; font-size: 12.5px; white-space: nowrap; }
+.lp-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 6px; margin-top: 10px; }
+.lp-scroll .orders-list th { position: sticky; top: 0; z-index: 1; }
+.lp-foot { flex: 0 0 auto; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
 
 
 /* =====================================================================
@@ -779,7 +812,16 @@ ul.pi-list li label { margin-left: 6px; }
 .filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .filter-bar .lbl { font-weight: 700; font-size: 14px; }
 .filter-bar .ddl-input { max-width: 260px; padding: 7px 34px 7px 12px; }
-.items-grid { width: 100%; max-width: 720px; border-collapse: collapse; font: 15px Calibri, Arial, sans-serif; }
+.filter-bar .mx-date { width: 150px; }
+.filter-bar .mx-search { width: 170px; }
+.items-grid td.it-orders { max-width: 420px; line-height: 1.9; }
+.items-grid .it-ord { display: inline-block; padding: 0 6px; margin: 0 3px 2px 0; border: 1px solid #cbd5e1; border-radius: 10px;
+                      background: #f8fafc; color: #334155; font-size: 12px; line-height: 18px; cursor: default; }
+.items-grid .it-ocount { display: inline-block; min-width: 20px; padding: 0 6px; margin-right: 6px; border-radius: 10px;
+                         background: #1e3a8a; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.mx-period { margin: -4px 0 12px; color: #475569; font-size: 13px; }
+.mx-list td.r.neg { color: #b91c1c; }
+.items-grid { width: 100%; max-width: 1100px; border-collapse: collapse; font: 15px Calibri, Arial, sans-serif; }
 .items-grid th { background: #e2e8f0; padding: 7px 10px; text-align: left; }
 .items-grid td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
 .items-grid .r { text-align: right; }
@@ -851,6 +893,7 @@ fieldset.mx-person > legend { padding: 0 8px; font-size: 16px; font-weight: 700;
 .tx-cards.small .tx-card { width: 130px; height: 46px; }
 .tx-cards.small .tx-card .cap { font-size: 11px; }
 .tx-cards.small .tx-card .val { font-size: 17px; margin-top: 0; }
+.tx-card.avg { cursor: help; }
 fieldset.tx-acc { border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; padding: 6px 16px 14px; margin: 0 0 22px; min-width: 0; }
 fieldset.tx-acc > legend { padding: 0 8px; font-size: 16px; font-weight: 700; color: #1a1464; }
 fieldset.tx-acc > legend .type { font-size: 12px; font-weight: 400; color: #64748b; margin-left: 6px; }
@@ -1143,6 +1186,193 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
             e.target.style.display = 'none';
         }
 
+        // Items dialog: the Items / Note tabs (the open tab is kept in hfPickTab across postbacks)
+        function edPickTab(which) {
+            var hf = document.getElementById('hfPickTab');
+            if (hf) { hf.value = which; }
+            var items = document.getElementById('pickPaneItems'), note = document.getElementById('pickPaneNote');
+            if (!items || !note) { return; }
+            items.style.display = which === 'note' ? 'none' : '';
+            note.style.display = which === 'note' ? '' : 'none';
+            document.getElementById('pickTabItems').className = 'pick-tab' + (which === 'note' ? '' : ' on');
+            document.getElementById('pickTabNote').className = 'pick-tab' + (which === 'note' ? ' on' : '');
+            if (which === 'note') { edBuildNoteRows(); }
+            edPickNoteDot();
+        }
+        // one note per item: kept in hfPickNotes as  title<US>note  entries joined by <RS>
+        function edReadNotes() {
+            var map = {}, hf = document.getElementById('hfPickNotes');
+            ((hf && hf.value) || '').split('\u001e').forEach(function (e) {
+                var k = e.indexOf('\u001f');
+                if (k > 0) { map[e.substring(0, k)] = e.substring(k + 1); }
+            });
+            return map;
+        }
+        function edWriteNotes(map) {
+            var hf = document.getElementById('hfPickNotes'), parts = [];
+            for (var t in map) { if (map.hasOwnProperty(t) && map[t].trim()) { parts.push(t + '\u001f' + map[t]); } }
+            if (hf) { hf.value = parts.join('\u001e'); }
+            edPickNoteDot();
+        }
+        function edPickedTitles() {
+            var titles = [], list = document.getElementById('cblPickItems');
+            if (list) {
+                var boxes = list.querySelectorAll('input[type=checkbox]');
+                for (var i = 0; i < boxes.length; i++) {
+                    if (!boxes[i].checked || boxes[i].disabled) { continue; }
+                    var lab = list.querySelector('label[for="' + boxes[i].id + '"]');
+                    var t = lab && lab.childNodes.length ? lab.childNodes[0].textContent.trim() : '';
+                    if (t) { titles.push({ title: t, extra: '' }); }
+                }
+            }
+            var nt = document.querySelector('[id$="txtPickNewTitle"]');
+            if (nt && nt.value.trim()) { titles.push({ title: nt.value.trim(), extra: 'new item' }); }
+            return titles;
+        }
+        function edBuildNoteRows() {
+            var box = document.getElementById('pickNoteRows');
+            if (!box) { return; }
+            var map = edReadNotes(), titles = edPickedTitles();
+            box.innerHTML = '';
+            if (titles.length === 0) {
+                box.innerHTML = '<div class="tab-note">Tick items on the Items tab (or type a new item) first.</div>';
+                return;
+            }
+            titles.forEach(function (x) {
+                var row = document.createElement('div'); row.className = 'pick-note-row';
+                var lab = document.createElement('label'); lab.textContent = x.title;
+                if (x.extra) { var sm = document.createElement('small'); sm.textContent = '(' + x.extra + ')'; lab.appendChild(sm); }
+                var ta = document.createElement('textarea'); ta.className = 'txt-input'; ta.rows = 2;
+                ta.placeholder = 'Note on ' + x.title + '...';
+                ta.value = map[x.title] || '';
+                ta.oninput = function () { var m = edReadNotes(); m[x.title] = ta.value; edWriteNotes(m); };
+                row.appendChild(lab); row.appendChild(ta); box.appendChild(row);
+            });
+            var first = box.querySelector('textarea'); if (first) { first.focus(); }
+        }
+        function edPickNoteDot() {
+            var hf = document.getElementById('hfPickNotes'), dot = document.getElementById('pickNoteDot');
+            if (dot) { dot.style.display = hf && hf.value.trim() ? 'inline-block' : 'none'; }
+        }
+        (function () {
+            var start = function () {
+                var hf = document.getElementById('hfPickTab');
+                if (document.getElementById('pickPaneItems')) { edPickTab(hf && hf.value === 'note' ? 'note' : 'items'); }
+            };
+            if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
+        })();
+
+        // Order Outline: copy the list ("9 Banana" a line) to paste it to the vendor
+        function edCopyOutline(btn) {
+            var text = btn.getAttribute('data-text') || '';
+            var done = function () { var t = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = t; }, 1500); };
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(done, function () { edCopyOld(text); done(); });
+            } else { edCopyOld(text); done(); }
+        }
+        function edCopyOld(text) {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); } catch (e) { }
+            document.body.removeChild(ta);
+        }
+
+        // Matrices: show the people (and the lines) whose name has the searched text; a person who matches shows whole
+        function edSearchMatrices() {
+            var q = ((document.getElementById('txtMxSearch') || {}).value || '').trim().toLowerCase();
+            var box = document.getElementById('mxBox'); if (!box) { return; }
+            var sets = box.querySelectorAll('fieldset.mx-person'), shown = 0;
+            for (var i = 0; i < sets.length; i++) {
+                var lg = sets[i].querySelector('legend');
+                var whole = !q || (lg && lg.textContent.toLowerCase().indexOf(q) >= 0);
+                var parts = sets[i].querySelectorAll('tr.part'), any = false;
+                for (var p = 0; p < parts.length; p++) {
+                    var who = parts[p].querySelector('td.who');
+                    var name = who && who.childNodes.length ? who.childNodes[0].textContent.toLowerCase() : '';
+                    var ok = whole || name.indexOf(q) >= 0;
+                    parts[p].style.display = ok ? '' : 'none';
+                    if (ok) { any = true; }
+                }
+                var vis = whole || any;
+                sets[i].style.display = vis ? '' : 'none';
+                if (vis) { shown++; }
+            }
+            var none = document.getElementById('mxNone');
+            if (none) { none.style.display = q && sets.length > 0 && shown === 0 ? '' : 'none'; }
+        }
+        // Items: show the items whose name has the searched text, and total what is shown
+        function edSearchItems() {
+            var q = ((document.getElementById('txtItemsSearch') || {}).value || '').trim().toLowerCase();
+            var box = document.getElementById('itemsBox'); if (!box) { return; }
+            var rows = box.querySelectorAll('tr.it-row'), tq = 0, ta = 0;
+            for (var i = 0; i < rows.length; i++) {
+                var ok = !q || rows[i].cells[0].textContent.toLowerCase().indexOf(q) >= 0;
+                rows[i].style.display = ok ? '' : 'none';
+                if (ok) { tq += parseFloat(rows[i].getAttribute('data-q')) || 0; ta += parseFloat(rows[i].getAttribute('data-a')) || 0; }
+            }
+            var tot = box.querySelector('tr.total');
+            if (tot && tot.cells.length >= 3) {
+                tot.cells[0].textContent = q ? 'Total (shown)' : 'Total';
+                tot.cells[1].textContent = String(Math.round(tq * 1000) / 1000);
+                tot.cells[2].textContent = ta.toFixed(3);
+            }
+        }
+        (function () {
+            var start = function () { edSearchMatrices(); edSearchItems(); };
+            if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
+        })();
+
+        // Load Previous Order: find an order by any text, by date (From/To) and by status; columns:
+        // 0 Order ID, 1 Order Date (yyyy-MM-dd), 2 Order Time, 3 Order Source, 4 Status
+        function edOrderRows() {
+            var t = document.querySelector('.lp-box table.orders-list');
+            if (!t) { return []; }
+            var out = [], rows = t.rows;
+            for (var i = 0; i < rows.length; i++) { if (rows[i].cells.length && rows[i].cells[0].tagName === 'TD') { out.push(rows[i]); } }
+            return out;
+        }
+        function edFilterOrders() {
+            var rows = edOrderRows();
+            var q = ((document.getElementById('lpSearch') || {}).value || '').trim().toLowerCase();
+            var from = (document.getElementById('lpFrom') || {}).value || '';
+            var to = (document.getElementById('lpTo') || {}).value || '';
+            if (from && to && from > to) { var x = from; from = to; to = x; }
+            var st = (document.getElementById('lpStatus') || {}).value || '';
+            var shown = 0;
+            for (var i = 0; i < rows.length; i++) {
+                var c = rows[i].cells;
+                var d = (c.length > 1 ? c[1].textContent : '').trim().substring(0, 10);
+                var ok = (!q || rows[i].textContent.toLowerCase().indexOf(q) >= 0) &&
+                         (!from || d >= from) && (!to || d <= to) &&
+                         (!st || (c.length > 4 && c[4].textContent.trim() === st));
+                rows[i].style.display = ok ? '' : 'none';
+                if (ok) { shown++; }
+            }
+            var cnt = document.getElementById('lpCount');
+            if (cnt) { cnt.textContent = (q || from || to || st) ? shown + ' of ' + rows.length + ' orders' : rows.length + ' orders'; }
+        }
+        function edClearOrderFilters() {
+            ['lpSearch', 'lpFrom', 'lpTo', 'lpStatus'].forEach(function (id) { var el = document.getElementById(id); if (el) { el.value = ''; } });
+            edFilterOrders();
+            var s = document.getElementById('lpSearch'); if (s) { s.focus(); }
+        }
+        (function () {
+            var start = function () {
+                var sel = document.getElementById('lpStatus');
+                var rows = edOrderRows();
+                if (!sel || rows.length === 0) { return; }
+                var seen = {};
+                for (var i = 0; i < rows.length; i++) {
+                    var v = rows[i].cells.length > 4 ? rows[i].cells[4].textContent.trim() : '';
+                    if (v && !seen[v]) { seen[v] = 1; var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); }
+                }
+                edFilterOrders();
+                var s = document.getElementById('lpSearch'); if (s) { s.focus(); }
+            };
+            if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
+        })();
+
         function edFilterList(boxId, listId) {
             var q = ((document.getElementById(boxId) || {}).value || '').toLowerCase();
             var list = document.getElementById(listId);
@@ -1162,7 +1392,12 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
             }
         }
 
-        function edNum(v) { var n = parseFloat(String(v || '').replace(',', '.')); return isNaN(n) ? 0 : n; }
+        // a number; "2 + Green Chill" counts 2, "+ Ice" alone (a change with no number) counts 1
+        function edNum(v) {
+            var s = String(v || ''), n = parseFloat(s.replace(',', '.'));
+            if (isNaN(n)) { return /^\s*[+-]\s*[^\d\s.,]/.test(s) ? 1 : 0; }
+            return n;
+        }
 
         // A person's header row: the totals of their account rows (Credit, Withdraw, each item)
         function edOwnerSums(grid) {
@@ -1507,6 +1742,7 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                     <asp:LinkButton ID="lnkSubOrder" runat="server" CssClass="subtab active" CausesValidation="false">Order</asp:LinkButton>
                                                                     <asp:LinkButton ID="lnkSubPreview" runat="server" CssClass="subtab" CausesValidation="false">Preview</asp:LinkButton>
                                                                     <asp:LinkButton ID="lnkSubAttach" runat="server" CssClass="subtab" CausesValidation="false">Attachments</asp:LinkButton>
+                                                                    <asp:LinkButton ID="lnkSubOutline" runat="server" CssClass="subtab" CausesValidation="false">Order Outline</asp:LinkButton>
                                                                 </div>
 
                                                                 <asp:MultiView ID="mvOrder" runat="server" ActiveViewIndex="0">
@@ -1622,6 +1858,12 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                 </FooterTemplate>
                                                                             </asp:Repeater>
                                                                             <asp:Literal ID="litAttEmpty" runat="server" />
+                                                                        </div>
+                                                                    </asp:View>
+                                                                    <%-- Order Outline: each item with how many were ordered in all --%>
+                                                                    <asp:View ID="viewOutline" runat="server">
+                                                                        <div class="grid-scroll ol-wrap">
+                                                                            <asp:Literal ID="litOutline" runat="server" />
                                                                         </div>
                                                                     </asp:View>
                                                                 </asp:MultiView>
@@ -1748,6 +1990,12 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                 <asp:Panel ID="pnlPickItems" runat="server" CssClass="modal-back" Visible="false" DefaultButton="btnPickItemsOk">
                                                                     <div class="modal-box" style="min-width:460px">
                                                                         <h3>Items &ndash; <asp:Label ID="lblPickItemsFor" runat="server" /></h3>
+                                                                        <asp:HiddenField ID="hfPickTab" runat="server" ClientIDMode="Static" Value="items" />
+                                                                        <div class="pick-tabs">
+                                                                            <button type="button" id="pickTabItems" class="pick-tab" onclick="edPickTab('items');">Items</button>
+                                                                            <button type="button" id="pickTabNote" class="pick-tab" onclick="edPickTab('note');">Note<span id="pickNoteDot" class="pick-dot"></span></button>
+                                                                        </div>
+                                                                        <div id="pickPaneItems" class="pick-pane">
                                                                         <div class="modal-row"><span class="lbl">Search:</span><input type="search" id="itemSearch" class="txt-input" placeholder="type to filter the items" oninput="edFilterChecks('itemSearch','cblPickItems');" /></div>
                                                                         <asp:CheckBox ID="chkItemsAllSources" runat="server" AutoPostBack="true" Text="All sources" />
                                                                         <div class="pi-box"><asp:CheckBoxList ID="cblPickItems" runat="server" ClientIDMode="Static" RepeatLayout="UnorderedList" CssClass="pi-list" /></div>
@@ -1756,6 +2004,12 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                             <asp:TextBox ID="txtPickNewTitle" runat="server" CssClass="txt-input" MaxLength="100" placeholder="Title" style="max-width:200px" />
                                                                             <asp:TextBox ID="txtPickNewPrice" runat="server" CssClass="txt-input" TextMode="Number" step="0.001" style="max-width:110px" onfocus="this.select();" />
                                                                             <asp:Button ID="btnPickNewAdd" runat="server" Text="Add" CssClass="btn-op" CausesValidation="false" /></div>
+                                                                        </div>
+                                                                        <div id="pickPaneNote" class="pick-pane" style="display:none">
+                                                                            <div class="tab-note">One note for each item you add: the items ticked on the Items tab, and the new item if you typed its title. Change a note later by clicking the item's title.</div>
+                                                                            <asp:HiddenField ID="hfPickNotes" runat="server" ClientIDMode="Static" />
+                                                                            <div id="pickNoteRows" class="pick-note-rows"></div>
+                                                                        </div>
                                                                         <asp:Label ID="lblPickItemsErr" runat="server" CssClass="warn-text" Visible="false" />
                                                                         <div class="modal-btns">
                                                                             <asp:Button ID="btnPickItemsOk" runat="server" Text="Add ticked items" CssClass="btn-save" CausesValidation="false" />
@@ -1770,6 +2024,7 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                         <h3><asp:Label ID="lblItemDlgTitle" runat="server" Text="Add New Item" /></h3>
                                                                         <div class="modal-row"><span class="lbl">Title:</span><asp:TextBox ID="txtNewItemTitle" runat="server" CssClass="txt-input" /></div>
                                                                         <div class="modal-row"><span class="lbl">Price:</span><asp:TextBox ID="txtNewItemPrice" runat="server" CssClass="txt-input" TextMode="Number" step="0.001" onfocus="this.select();" /></div>
+                                                                        <div class="modal-row" style="align-items:flex-start"><span class="lbl">Note:</span><asp:TextBox ID="txtNewItemNote" runat="server" CssClass="txt-input" TextMode="MultiLine" Rows="3" placeholder="optional comment on this item" /></div>
                                                                         <div class="modal-btns">
                                                                             <asp:Button ID="btnAddItemOk" runat="server" Text="OK" CssClass="btn-save" CausesValidation="false" />
                                                                             <asp:Button ID="btnAddItemDelete" runat="server" Text="Delete" CssClass="btn-op btn-danger" CausesValidation="false" Visible="false" />
@@ -1794,9 +2049,18 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
 
                                                                 <%-- ===== Dialog: Load Previous Order ===== --%>
                                                                 <asp:Panel ID="pnlLoad" runat="server" CssClass="modal-back" Visible="false">
-                                                                    <div class="modal-box" style="min-width:560px">
+                                                                    <div class="modal-box lp-box" style="min-width:560px">
                                                                         <h3>Load Previous Order</h3>
                                                                         <div class="modal-note">Click an Order ID to open it (read-only). What is on the order screen now will be cleared.</div>
+                                                                        <div class="lp-filters">
+                                                                            <input type="search" id="lpSearch" class="txt-input lp-search" placeholder="Search: order no., source, date..." oninput="edFilterOrders();" onkeydown="if(event.keyCode==13){event.preventDefault();}" />
+                                                                            <span class="lbl">From</span><input type="date" id="lpFrom" class="txt-input lp-date" onchange="edFilterOrders();" />
+                                                                            <span class="lbl">To</span><input type="date" id="lpTo" class="txt-input lp-date" onchange="edFilterOrders();" />
+                                                                            <select id="lpStatus" class="ddl-input lp-status" onchange="edFilterOrders();"><option value="">All statuses</option></select>
+                                                                            <button type="button" class="btn-op lp-clear" onclick="edClearOrderFilters();">Clear</button>
+                                                                            <span id="lpCount" class="lp-count"></span>
+                                                                        </div>
+                                                                        <div class="lp-scroll">
                                                                         <asp:GridView ID="gvOrders" runat="server" AutoGenerateColumns="false" CssClass="orders-list" GridLines="None">
                                                                             <Columns>
                                                                                 <asp:TemplateField HeaderText="Order ID">
@@ -1811,7 +2075,8 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                                 <asp:BoundField DataField="Status" HeaderText="Status" />
                                                                             </Columns>
                                                                         </asp:GridView>
-                                                                        <div class="modal-btns">
+                                                                        </div>
+                                                                        <div class="modal-btns lp-foot">
                                                                             <asp:Button ID="btnLoadCancel" runat="server" Text="Cancel" CssClass="btn-cancel" CausesValidation="false" />
                                                                         </div>
                                                                     </div>
@@ -1836,22 +2101,43 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                 <div class="filter-bar">
                                                                     <span class="lbl">Member:</span>
                                                                     <asp:DropDownList ID="ddlMxMember" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                    <span class="lbl">Account:</span>
+                                                                    <asp:DropDownList ID="ddlMxAccount" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                    <span class="lbl">From:</span>
+                                                                    <asp:TextBox ID="txtMxFrom" runat="server" CssClass="txt-input mx-date" TextMode="Date" AutoPostBack="true" />
+                                                                    <span class="lbl">To:</span>
+                                                                    <asp:TextBox ID="txtMxTo" runat="server" CssClass="txt-input mx-date" TextMode="Date" AutoPostBack="true" />
+                                                                    <span class="lbl">Search:</span>
+                                                                    <asp:TextBox ID="txtMxSearch" runat="server" ClientIDMode="Static" CssClass="txt-input mx-search" placeholder="name..." oninput="edSearchMatrices();" onkeydown="if(event.keyCode==13){event.preventDefault();}" />
+                                                                    <asp:Button ID="btnMxClear" runat="server" Text="Clear" CssClass="btn-op" CausesValidation="false" />
                                                                 </div>
+                                                                <asp:Literal ID="litMxPeriod" runat="server" />
                                                                 <asp:Label ID="lblMxMsg" runat="server" CssClass="order-msg err" Visible="false" />
-                                                                <asp:Literal ID="litMatrices" runat="server" />
+                                                                <div id="mxBox"><asp:Literal ID="litMatrices" runat="server" /></div>
+                                                                <div id="mxNone" class="tab-note" style="display:none">Nobody matches the search.</div>
                                                             </div>
                                                         </asp:View>
                                                         <%-- ---------- Items ---------- --%>
                                                         <asp:View ID="viewItems" runat="server">
                                                             <div class="tab-body-inner">
-                                                                <div class="dash-banner" style="max-width:720px">ITEMS BOUGHT</div>
+                                                                <div class="dash-banner" style="max-width:1100px">ITEMS BOUGHT</div>
                                                                 <div class="filter-bar">
                                                                     <span class="lbl">Member:</span>
                                                                     <asp:DropDownList ID="ddlItemsMember" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                    <span class="lbl">Account:</span>
+                                                                    <asp:DropDownList ID="ddlItemsAccount" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                    <span class="lbl">From:</span>
+                                                                    <asp:TextBox ID="txtItemsFrom" runat="server" CssClass="txt-input mx-date" TextMode="Date" AutoPostBack="true" />
+                                                                    <span class="lbl">To:</span>
+                                                                    <asp:TextBox ID="txtItemsTo" runat="server" CssClass="txt-input mx-date" TextMode="Date" AutoPostBack="true" />
+                                                                    <span class="lbl">Search:</span>
+                                                                    <asp:TextBox ID="txtItemsSearch" runat="server" ClientIDMode="Static" CssClass="txt-input mx-search" placeholder="item..." oninput="edSearchItems();" onkeydown="if(event.keyCode==13){event.preventDefault();}" />
+                                                                    <asp:Button ID="btnItemsClear" runat="server" Text="Clear" CssClass="btn-op" CausesValidation="false" />
                                                                     <asp:Button ID="btnItemsRefresh" runat="server" Text="Refresh" CssClass="btn-op" CausesValidation="false" />
                                                                 </div>
+                                                                <asp:Literal ID="litItemsPeriod" runat="server" />
                                                                 <asp:Label ID="lblItemsMsg" runat="server" CssClass="order-msg err" Visible="false" />
-                                                                <asp:Literal ID="litItems" runat="server" />
+                                                                <div id="itemsBox"><asp:Literal ID="litItems" runat="server" /></div>
                                                             </div>
                                                         </asp:View>
                                                         <%-- ---------- Transactions (empty) ---------- --%>
@@ -1860,8 +2146,18 @@ fieldset.tx-acc.loan > legend { color: #c2410c; }
                                                                 <div class="filter-bar">
                                                                     <span class="lbl">Member:</span>
                                                                     <asp:DropDownList ID="ddlTxMember" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                    <span class="lbl">From:</span>
+                                                                    <asp:TextBox ID="txtTxFrom" runat="server" CssClass="txt-input mx-date" TextMode="Date" AutoPostBack="true" />
+                                                                    <span class="lbl">To:</span>
+                                                                    <asp:TextBox ID="txtTxTo" runat="server" CssClass="txt-input mx-date" TextMode="Date" AutoPostBack="true" />
+                                                                    <span class="lbl">Title:</span>
+                                                                    <asp:TextBox ID="txtTxTitle" runat="server" CssClass="txt-input mx-search" AutoPostBack="true" placeholder="title, order no., item..." onkeydown="if(event.keyCode==13){event.preventDefault();this.blur();}" />
+                                                                    <span class="lbl">Paid by:</span>
+                                                                    <asp:DropDownList ID="ddlTxPaidBy" runat="server" CssClass="ddl-input" AutoPostBack="true" />
+                                                                    <asp:Button ID="btnTxClear" runat="server" Text="Clear" CssClass="btn-op" CausesValidation="false" />
                                                                     <button type="button" id="btnTxEx" class="btn-op" onclick="edToggleTxEx();">Hide ex columns</button>
                                                                 </div>
+                                                                <asp:Literal ID="litTxFilter" runat="server" />
                                                                 <asp:HiddenField ID="hfTxEx" runat="server" ClientIDMode="Static" />
                                                                 <asp:Label ID="lblTxMsg" runat="server" CssClass="order-msg err" Visible="false" />
                                                                 <div id="txWrap" class="tx-wrap">
